@@ -2,6 +2,7 @@
 // Reference unit: lib/lpc.c
 extension Kernel {
     @_spi(Port) public func port_vorbis_lpc_from_data(_ v_data: Int64, _ v_lpci: Int64, _ v_n: Int32, _ v_m: Int32) throws -> Float {
+        if let result = try fitLinearPrediction(v_data, v_lpci, count: v_n, order: v_m) { return result }
         var v_add10: Double = 0
         var v_add17: Double = 0
         var v_add3: Int32 = 0
@@ -281,6 +282,7 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_vorbis_lpc_predict(_ v_coeff: Int64, _ v_prime: Int64, _ v_m: Int32, _ v_data: Int64, _ v_n: Int64) throws -> Void {
+        if try extrapolateLinearPrediction(v_coeff, v_prime, order: v_m, v_data, count: v_n) { return }
         var v_conv17: Int64 = 0
         var v_dec: Int64 = 0
         var v_i_0: Int64 = 0

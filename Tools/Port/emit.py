@@ -72,6 +72,10 @@ def emit(name, f):
         return lines + ['    referenceRound(v_f)', '}']
     if name == 'vorbis_book_init_decode':
         lines.append('    if let result = try initializeDecodingCodebook(v_c, v_s) { return result }')
+    if name == 'vorbis_lpc_from_data':
+        lines.append('    if let result = try fitLinearPrediction(v_data, v_lpci, count: v_n, order: v_m) { return result }')
+    if name == 'vorbis_lpc_predict':
+        lines.append('    if try extrapolateLinearPrediction(v_coeff, v_prime, order: v_m, v_data, count: v_n) { return }')
     if name == '_ve_envelope_clear':
         lines.append('    envelopeAmplitudePlans.removeValue(forKey: v_e)')
     if name == '_vp_psy_clear':
