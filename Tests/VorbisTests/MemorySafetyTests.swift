@@ -47,7 +47,8 @@ final class MemorySafetyTests: XCTestCase {
 
     func testIntegerPCMMatchesReferenceAcrossRoundingAndClippingBoundaries() throws {
         let kernel = Kernel()
-        let boundaries: [Float] = [0, 0.5 / 32768, 1.5 / 32768, 2.5 / 32768, 32767.5 / 32768, 1, 65536]
+        let boundaries: [Float] = [0, 0.5 / 32768, 1.5 / 32768, 2.5 / 32768,
+                                   32767 / 32768, 32767.5 / 32768, 1, 65536]
         var samples = boundaries.flatMap { [$0.nextDown, $0, $0.nextUp, -$0.nextDown, -$0, -$0.nextUp] }
         samples.append(contentsOf: [.nan, .infinity, -.infinity])
         let right = Array(samples.reversed())

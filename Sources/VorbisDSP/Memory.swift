@@ -211,7 +211,26 @@ private struct RegionStorage: Sendable {
 
     @inline(__always)
     private func stereoPCM16Word(_ left: UInt64, _ right: UInt64, bias: Int32) -> UInt64 {
-        pcm16(UInt32(truncatingIfNeeded: left), bias: bias)
+        let signBits: UInt64 = 0x8000_0000_8000_0000
+        let clippingLimit: UInt64 = 0x3f7f_fe01_3f7f_fe01
+        // Setting each sign bit prevents subtraction from borrowing across the lanes.
+        let exceeded = ((left | signBits) &- clippingLimit) | ((right | signBits) &- clippingLimit)
+        if exceeded & signBits == 0 {
+            let samples = SIMD4(Float(bitPattern: UInt32(truncatingIfNeeded: left)),
+                                Float(bitPattern: UInt32(truncatingIfNeeded: right)),
+                                Float(bitPattern: UInt32(left >> 32)),
+                                Float(bitPattern: UInt32(right >> 32)))
+            // The offset has unit spacing throughout the signed 16-bit range.
+            // The addition rounds to the nearest integer with ties to even.
+            let rounded = samples * 32768 + 12_582_912
+            let packed = UInt64(UInt16(truncatingIfNeeded: rounded[0].bitPattern))
+                | (UInt64(UInt16(truncatingIfNeeded: rounded[1].bitPattern)) << 16)
+                | (UInt64(UInt16(truncatingIfNeeded: rounded[2].bitPattern)) << 32)
+                | (UInt64(UInt16(truncatingIfNeeded: rounded[3].bitPattern)) << 48)
+            return packed ^ (bias == 0 ? 0 : 0x8000_8000_8000_8000)
+        }
+
+        return pcm16(UInt32(truncatingIfNeeded: left), bias: bias)
             | (pcm16(UInt32(truncatingIfNeeded: right), bias: bias) << 16)
             | (pcm16(UInt32(left >> 32), bias: bias) << 32)
             | (pcm16(UInt32(right >> 32), bias: bias) << 48)
