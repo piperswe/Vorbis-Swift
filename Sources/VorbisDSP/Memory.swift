@@ -606,6 +606,25 @@ private struct MemoryRegion {
         return PacketBitReader(words: arena.readWords(at: start, byteCount: count), byteCount: count)
     }
 
+    @_spi(Port) public func withPacketRecord<T>(_ bytes: [UInt8], beginning: Int64, end: Int64,
+                                                granule: Int64, number: Int64,
+                                                _ body: (Int64) throws -> T) throws -> T {
+        let byteCount = Int64(bytes.count)
+        guard byteCount <= Int64.max - 48 else { throw KernelFault.invalidSize }
+        let address = try allocate(48 + byteCount)
+        defer { release(address) }
+        let payload = address + 48
+        try write(bytes, at: payload)
+        let word = try position(address, count: 48) >> 3
+        arena.words[word] = UInt64(bitPattern: payload)
+        arena.words[word + 1] = UInt64(byteCount)
+        arena.words[word + 2] = UInt64(bitPattern: beginning)
+        arena.words[word + 3] = UInt64(bitPattern: end)
+        arena.words[word + 4] = UInt64(bitPattern: granule)
+        arena.words[word + 5] = UInt64(bitPattern: number)
+        return try body(address)
+    }
+
     public func bytes(at address: Int64, count: Int) throws -> [UInt8] {
         if count == 0 { return [] }
         if let (tables, start) = try tableRange(address, count: count) {

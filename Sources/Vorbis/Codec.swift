@@ -124,16 +124,8 @@ final class CodecState {
 }
 
 func withPacket<T>(_ kernel: Kernel, _ packet: OggPacket, _ body: (Int64) throws -> T) throws -> T {
-    let bytes = try Record(kernel, Int64(packet.bytes.count))
-    try kernel.write(packet.bytes, at: bytes.addr)
-    let record = try Record(kernel, 48)
-    try record.set(bytes.addr)
-    try record.set(Int64(packet.bytes.count), at: 8)
-    try record.set(Int64(packet.isBeginning ? 1 : 0), at: 16)
-    try record.set(Int64(packet.isEnd ? 1 : 0), at: 24)
-    try record.set(packet.granulePosition, at: 32)
-    try record.set(packet.number, at: 40)
-    return try body(record.addr)
+    try kernel.withPacketRecord(packet.bytes, beginning: packet.isBeginning ? 1 : 0, end: packet.isEnd ? 1 : 0,
+                                granule: packet.granulePosition, number: packet.number, body)
 }
 
 func copyPacket(_ record: Record) throws -> OggPacket {

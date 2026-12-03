@@ -271,6 +271,20 @@ final class MemorySafetyTests: XCTestCase {
         }
     }
 
+    func testPacketRecordPreservesMetadataAndPayloadBounds() throws {
+        let kernel = Kernel()
+        for bytes: [UInt8] in [[], [1, 3, 9, 27, 81, 243, 217, 139, 162]] {
+            let payload = try kernel.withPacketRecord(bytes, beginning: 256, end: 512, granule: -1, number: 29) { packet in
+                let payload = try kernel.load(packet, Int64.self)
+                XCTAssertEqual(try kernel.int64s(at: packet + 8, count: 5), [Int64(bytes.count), 256, 512, -1, 29])
+                XCTAssertEqual(try kernel.bufferSize(payload), bytes.count)
+                XCTAssertEqual(try kernel.bytes(at: payload, count: bytes.count), bytes)
+                return payload
+            }
+            XCTAssertThrowsError(try kernel.bufferSize(payload))
+        }
+    }
+
     func testPacketWordsMatchOggBitReaderAcrossAlignmentAndEndOfInput() throws {
         let kernel = Kernel()
         let allocation = try kernel.allocate(20)
