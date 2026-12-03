@@ -88,16 +88,18 @@ struct ResidueEncodingBook {
 }
 
 extension Kernel {
+    func planResidueEncodingBook(_ book: Int64) throws -> ResidueEncodingBook? {
+        if let cached = residueEncodingBooks[book] { return cached }
+        guard residueEncodingBooks.count < 128, let plan = try ResidueEncodingBook(kernel: self, book: book) else {
+            return nil
+        }
+        residueEncodingBooks[book] = plan
+        return plan
+    }
+
     func encodeResiduePartition(_ pack: Int64, _ vector: Int64, _ count: Int32, _ book: Int64) throws -> Int32 {
-        let plan: ResidueEncodingBook
-        if let cached = residueEncodingBooks[book] {
-            plan = cached
-        } else {
-            guard residueEncodingBooks.count < 128, let cached = try ResidueEncodingBook(kernel: self, book: book) else {
-                return try port__encodepart(pack, vector, count, book)
-            }
-            residueEncodingBooks[book] = cached
-            plan = cached
+        guard let plan = try planResidueEncodingBook(book) else {
+            return try port__encodepart(pack, vector, count, book)
         }
         let samplesToEncode = Int(count) / plan.dimensions * plan.dimensions
         guard samplesToEncode > 0 else { return 0 }

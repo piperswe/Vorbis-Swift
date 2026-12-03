@@ -255,6 +255,7 @@ private struct MemoryRegion {
     private var activeWords = 0
 
     var residueEncodingBooks: [Int64: ResidueEncodingBook] = [:]
+    var residueForwardPaths: [Int64: ResidueForwardPath] = [:]
     var residue2Plans: [Int64: Residue2Plan] = [:]
     var noiseMaskPlans: [Int64: NoiseMaskPlan] = [:]
     var envelopeAmplitudePlans: [Int64: EnvelopeAmplitudePlan] = [:]

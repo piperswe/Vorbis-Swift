@@ -83,6 +83,9 @@ def emit(name, f):
         lines.extend(('    floorEncoders.removeValue(forKey: v_i)', '    floorDecoders.removeValue(forKey: v_i)'))
     if name == 'res0_free_look':
         lines.append('    residue2Plans.removeValue(forKey: v_i)')
+        lines.append('    residueForwardPaths.removeValue(forKey: v_i)')
+    if name == 'res2_forward':
+        lines.append('    if let result = try forwardInterleavedResidue(v_opb, v_vb, v_vl, v_in, v_nonzero, v_ch, v_partword) { return result }')
     blocks = dict(f['blocks'])
     if name == 'render_line':
         table = next(i['args'][0] for instrs in blocks.values() for i in instrs
