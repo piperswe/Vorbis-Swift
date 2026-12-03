@@ -184,6 +184,65 @@ private struct RegionStorage: Sendable {
     }
 
     @inline(__always)
+    private func pcm16(_ sample: UInt32, bias: Int32) -> UInt64 {
+        let magnitude = sample & 0x7fff_ffff
+        let negative = sample >> 31 != 0
+        let result: Int32
+        if magnitude >= 0x4780_0000 {
+            // A scaled value outside Int32, including NaN, maps to Int32.min.
+            result = -32768
+        } else if magnitude >= 0x3f80_0000 {
+            result = negative ? -32768 : 32767
+        } else if magnitude <= 0x3780_0000 {
+            result = 0
+        } else {
+            // Convert the binary32 significand at the Q15 scale. At a tie,
+            // adding the low bit of the integral part rounds to even.
+            let significand = (magnitude & 0x7f_ffff) | 0x80_0000
+            let shift = 135 - Int(magnitude >> 23)
+            let whole = significand >> shift
+            let halfway: UInt32 = 1 << (shift - 1)
+            let adjusted: UInt32 = significand + halfway - 1 + (whole & 1)
+            let rounded = Int32(adjusted >> shift)
+            result = negative ? -rounded : min(32767, rounded)
+        }
+        return UInt64(UInt16(truncatingIfNeeded: result + bias))
+    }
+
+    @inline(__always)
+    private func stereoPCM16Word(_ left: UInt64, _ right: UInt64, bias: Int32) -> UInt64 {
+        pcm16(UInt32(truncatingIfNeeded: left), bias: bias)
+            | (pcm16(UInt32(truncatingIfNeeded: right), bias: bias) << 16)
+            | (pcm16(UInt32(left >> 32), bias: bias) << 32)
+            | (pcm16(UInt32(right >> 32), bias: bias) << 48)
+    }
+
+    mutating func packStereoPCM16(left: Int, right: Int, frames: Int, destination: Int, bias: Int32) {
+        let pairs = frames / 2
+        if (left | right | destination) & 7 == 0 {
+            let first = left >> 3
+            let second = right >> 3
+            let output = destination >> 3
+            for i in 0..<pairs {
+                words[output + i] = stereoPCM16Word(words[first + i], words[second + i], bias: bias)
+            }
+        } else {
+            for i in 0..<pairs {
+                let offset = i * 8
+                let l = read(at: left + offset, width: 8)
+                let r = read(at: right + offset, width: 8)
+                write(stereoPCM16Word(l, r, bias: bias), at: destination + offset, width: 8)
+            }
+        }
+        if !frames.isMultiple(of: 2) {
+            let offset = pairs * 8
+            let l = UInt32(truncatingIfNeeded: read(at: left + offset, width: 4))
+            let r = UInt32(truncatingIfNeeded: read(at: right + offset, width: 4))
+            write(pcm16(l, bias: bias) | (pcm16(r, bias: bias) << 16), at: destination + offset, width: 4)
+        }
+    }
+
+    @inline(__always)
     func read32s<T>(at start: Int, count: Int, _ value: (UInt32) -> T) -> [T] {
         guard start & 3 == 0 else {
             return (0..<count).map { value(UInt32(truncatingIfNeeded: read(at: start + $0 * 4, width: 4))) }
@@ -518,6 +577,18 @@ private struct MemoryRegion {
             samples[i] = samples[i] * weights[weights.count - 1 - i] + next[i] * weights[i]
         }
         try writeFloats(samples, at: previous)
+    }
+
+    func packStereoPCM16(left: Int64, right: Int64, frames: Int, output: Int64, signed: Bool) throws -> Bool {
+        guard (1...8192).contains(frames), left >> 32 != 1, right >> 32 != 1 else { return false }
+        let count = frames * 4
+        let destination = try position(output, count: count)
+        let first = try position(left, count: count)
+        let second = try position(right, count: count)
+        guard abs(destination - first) >= count, abs(destination - second) >= count else { return false }
+        arena.packStereoPCM16(left: first, right: second, frames: frames, destination: destination,
+                             bias: signed ? 0 : 32768)
+        return true
     }
 
     public func writeFloats(_ samples: [Float], at address: Int64) throws {

@@ -47,6 +47,12 @@ extension Kernel {
         guard byteCount <= (try bufferSize(output)) else { throw KernelFault.invalidAddress }
         let planes = try int64s(at: load(pcmPointer, Int64.self), count: channels)
 
+        if channels == 2, word == 2, bigEndian == 0,
+           try packStereoPCM16(left: planes[0], right: planes[1], frames: frames, output: output,
+                               signed: signed != 0) {
+            return
+        }
+
         var bytes = [UInt8](repeating: 0, count: byteCount)
         if word == 1 {
             let bias: Int32 = signed == 0 ? 128 : 0
