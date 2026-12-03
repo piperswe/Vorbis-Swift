@@ -187,6 +187,30 @@ private struct ChannelCoupling {
             }
         }
 
+        guard let first = candidates.first else { return }
+        // Sorting only matters when the remaining energy can promote two bins.
+        if !(Double(energy - 1) >= threshold) {
+            var selected: Int? = nil
+            if Double(energy) >= threshold {
+                var strongest = first
+                for index in candidates.dropFirst() where quantized[scratch + index] > quantized[scratch + strongest] {
+                    strongest = index
+                }
+                selected = strongest
+            }
+            for index in candidates {
+                let bin = scratch + index
+                if index == selected {
+                    output[firstBin + index] = raw[bin].sign == .minus ? -1 : 1
+                    quantized[bin] = floor[bin]
+                } else {
+                    output[firstBin + index] = 0
+                    quantized[bin] = 0
+                }
+            }
+            return
+        }
+
         candidates.sort { quantized[scratch + $0] > quantized[scratch + $1] }
         for index in candidates {
             let bin = scratch + index
