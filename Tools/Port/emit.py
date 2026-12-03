@@ -233,6 +233,7 @@ def emit(name, f):
                         '_vp_noisemask': 'estimateNoiseMask',
                         '_vp_tonemask': 'toneMask',
                         '_ve_amp': 'envelopeAmplitude',
+                        '_make_words': 'makeCodewords',
                         '_vp_offset_and_mix': 'mixNoiseAndTone',
                     }.get(callee_name, fn(callee_name))
                     if callee_name == '_vp_couple_quantize_normalize':

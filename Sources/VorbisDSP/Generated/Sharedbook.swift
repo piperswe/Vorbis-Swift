@@ -1091,7 +1091,7 @@ extension Kernel {
                 let v_value45: Int64 = try load(v_entries14, Int64.self)
                 let v_used_entries15: Int64 = try displaced(v_c, 16)
                 let v_value47: Int64 = try load(v_used_entries15, Int64.self)
-                v_call = try port__make_words(v_value43, v_value45, v_value47)
+                v_call = try makeCodewords(v_value43, v_value45, v_value47)
                 let v_conv16: Int64 = Int64(truncatingIfNeeded: v_n_0)
                 let v_mul: Int64 = 8 &* v_conv16
                 v_value52 = try allocate(scaled(Int64(v_mul), 1))
@@ -1649,7 +1649,7 @@ extension Kernel {
         let v_value19: Int64 = try load(v_lengthlist, Int64.self)
         let v_entries5: Int64 = try displaced(v_s, 8)
         let v_value21: Int64 = try load(v_entries5, Int64.self)
-        let v_call: Int64 = try port__make_words(v_value19, v_value21, 0)
+        let v_call: Int64 = try makeCodewords(v_value19, v_value21, 0)
         let v_codelist: Int64 = try displaced(v_c, 40)
         try store(v_codelist, Int64(v_call))
         let v_call6: Int64 = try port__book_maptype1_quantvals(v_s)
