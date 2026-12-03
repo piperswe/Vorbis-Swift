@@ -1,0 +1,21 @@
+Tests/Reference/consumers.sh
+  s_8fe29ba6e0fb14::t_fe95370990d74a 53-70
+Tests/Reference/verify.sh
+  s_8fe29ba6e0fb14::t_fe95370990d74a 24-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "55b64988a0f516a551222c1c6cf1f167c90c0b25",
+  "prompts": {},
+  "sessions": {
+    "s_8fe29ba6e0fb14": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239f6-5c87-7ca1-95af-2d3337eadf51",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
