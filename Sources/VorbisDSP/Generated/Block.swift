@@ -2257,13 +2257,7 @@ extension Kernel {
                 block = 8
                 continue
             case 8: // for.cond
-                let v_channels: Int64 = try displaced(v_value3, 4)
-                let v_value124: Int32 = try load(v_channels, Int32.self)
-                let v_cmp43: Bool = v_j_0 < v_value124
-                if v_cmp43 {
-                    block = 9
-                    continue
-                }
+                try overlapSynthesis(v_v, v_vb, v_value7, v_value9, v__conv31, v_conv31_, v_conv, v_conv25, v_conv31)
                 block = 30
                 continue
             case 9: // for.body

@@ -71,6 +71,10 @@ def emit(name, f):
     if name == 'vorbis_ftoi':
         return lines + ['    referenceRound(v_f)', '}']
     blocks = dict(f['blocks'])
+    if name == 'render_line':
+        table = next(i['args'][0] for instrs in blocks.values() for i in instrs
+                     if i['op'] == 'getelementptr' and i['args'][0].startswith('&'))
+        return lines + ['    try renderFloorLine(v_n, v_x0, v_x1, v_y0, v_y1, v_d, ' + value(table) + ')', '}']
     ids = {b:i for i,b in enumerate(blocks)}
     origins, phis, shared, used = {}, {}, set(), set()
     writer_buffers = {
@@ -103,6 +107,13 @@ def emit(name, f):
     for b,instrs in blocks.items():
         if many: lines.append('        case '+str(ids[b])+': // '+b)
         start = len(lines)
+        if name == 'vorbis_synthesis_blockin' and b == 'for.cond':
+            lines += [
+                indent + 'try overlapSynthesis(v_v, v_vb, v_value7, v_value9, v__conv31, v_conv31_, v_conv, v_conv25, v_conv31)',
+                indent + 'block = ' + str(ids['for.end247']),
+                indent + 'continue',
+            ]
+            continue
         def jump(dest):
             dest=dest.removeprefix('%')
             assigns=[]
@@ -159,7 +170,17 @@ def emit(name, f):
             elif op=='call':
                 target=a[-1]; params=i['signature']
                 passed=[value(v,p) for v,p in zip(a,params)]
-                if target.startswith('@'): callee=fn(target[1:])
+                if target.startswith('@'):
+                    name = target[1:]
+                    callee = {
+                        'mdct_forward': 'mdctForward',
+                        'mdct_backward': 'mdctBackward',
+                        'drft_forward': 'forwardFFT',
+                        'bark_noise_hybridmp': 'barkNoiseMask',
+                    }.get(name, fn(name))
+                    if name == 'qsort' and a[-2] == '@apsort':
+                        callee = 'sortAmplitudePointers'
+                        passed = passed[:2]
                 else:
                     callee=dispatch_name(swift_signature(params,t))
                     passed.insert(0,value(target))
@@ -201,7 +222,7 @@ def emit(name, f):
             else: put(('' if i['id'] in shared else 'let ')+var(i['id'])+('' if i['id'] in shared else ': '+types[t])+' = '+e)
         if b not in bodies:
             bodies[b] = [line[len(indent):] for line in lines[start:]]
-    if many:
+    if many and name != 'vorbis_synthesis_blockin':
         try:
             flow = structured(blocks, bodies, lambda b,t: edges[b,t], value)
             return preamble + flow + ['}']

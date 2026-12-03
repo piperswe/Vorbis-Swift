@@ -84,6 +84,22 @@ extension Kernel {
         return 0
     }
 
+    func sortAmplitudePointers(_ base: Int64, _ count: Int64) throws {
+        guard let length = Int(exactly: count), length >= 0, length <= (try bufferSize(base)) / 8 else {
+            throw KernelFault.invalidSize
+        }
+        var entries: [(address: Int64, amplitude: Float)] = []
+        entries.reserveCapacity(length)
+        for index in 0..<length {
+            let address = try load(base + Int64(index) * 8, Int64.self)
+            entries.append((address, try load(address, Float.self)))
+        }
+        entries.sort { $0.amplitude > $1.amplitude }
+        for (index, entry) in entries.enumerated() {
+            try store(base + Int64(index) * 8, entry.address)
+        }
+    }
+
     func port_qsort(_ base: Int64, _ count: Int64, _ size: Int64, _ comparator: Int64) throws {
         guard count >= 0, size > 0, let n = Int(exactly: count), let width = Int(exactly: size),
               try scaled(count, size) <= Int64(bufferSize(base)) else { throw KernelFault.invalidSize }

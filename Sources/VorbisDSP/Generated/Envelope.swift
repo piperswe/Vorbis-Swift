@@ -112,7 +112,7 @@ extension Kernel {
             }
         }
         let v_mdct: Int64 = try displaced(v_ve, 16)
-        try port_mdct_forward(v_mdct, v_value13, v_value13)
+        try mdctForward(v_mdct, v_value13, v_value13)
         let v_arrayidx22: Int64 = try displaced(v_value13, 0)
         let v_value69: Float = try load(v_arrayidx22, Float.self)
         let v_arrayidx23: Int64 = try displaced(v_value13, 0)

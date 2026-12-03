@@ -22,6 +22,24 @@ final class MemorySafetyTests: XCTestCase {
         XCTAssertEqual(try kernel.load(right, UInt8.self), 0)
     }
 
+    func testReusingStoragePreservesLiveRanges() throws {
+        let kernel = Kernel()
+        let released = try kernel.allocate(1 << 20)
+        let live = try kernel.allocate(17)
+        let pattern: Int64 = 0x1020304050607080
+        try kernel.store(live + 3, pattern)
+
+        kernel.release(released)
+        let replacement = try kernel.allocate(8)
+
+        XCTAssertNotEqual(replacement, released)
+        XCTAssertThrowsError(try kernel.load(released, UInt8.self))
+        XCTAssertEqual(try kernel.load(replacement, Int64.self), 0)
+        XCTAssertEqual(try kernel.load(live + 3, Int64.self), pattern)
+        kernel.release(released)
+        XCTAssertEqual(try kernel.load(replacement, Int64.self), 0)
+    }
+
     func testUnalignedCopiesOverlapInBothDirections() throws {
         let kernel = Kernel()
         let buffer = try kernel.allocate(12)
@@ -33,6 +51,24 @@ final class MemorySafetyTests: XCTestCase {
         XCTAssertEqual(try kernel.bytes(at: buffer, count: 12), [0, 1] + Array(original.prefix(10)))
         try kernel.copy(to: buffer, from: buffer + 2, count: 10)
         XCTAssertEqual(try kernel.bytes(at: buffer, count: 10), Array(original.prefix(10)))
+    }
+
+    func testPackedFloatsPreserveAdjacentBytes() throws {
+        let kernel = Kernel()
+        let address = try kernel.allocate(32)
+        let sentinel = [UInt8](repeating: 0xac, count: 32)
+        let samples = [Float(bitPattern: 0x80000000), 0.25, 12.5, -29]
+        for offset in [0, 1, 4, 8] {
+            try kernel.write(sentinel, at: address)
+            let start = address + Int64(offset)
+            try kernel.writeFloats(samples, at: start)
+            XCTAssertEqual(try kernel.floats(at: start, count: samples.count).map(\.bitPattern),
+                           samples.map(\.bitPattern))
+            XCTAssertEqual(try kernel.bytes(at: address, count: offset), Array(sentinel.prefix(offset)))
+            let end = offset + samples.count * 4
+            XCTAssertEqual(try kernel.bytes(at: address + Int64(end), count: 32 - end),
+                           Array(sentinel.suffix(32 - end)))
+        }
     }
 
     func testInvalidSourceReadLeavesOwnershipWithCaller() {

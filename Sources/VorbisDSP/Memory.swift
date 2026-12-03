@@ -36,9 +36,9 @@ extension Double: CodecScalar {
     public var codecBits: UInt64 { bitPattern }
 }
 
-struct MemoryRegion {
+private struct RegionStorage: Sendable {
     let count: Int
-    private var words: [UInt64]
+    var words: [UInt64]
 
     init(count: Int) {
         self.count = count
@@ -51,22 +51,75 @@ struct MemoryRegion {
 
     // Callers validate the complete range before accessing the region.
     @inline(__always) func read(at index: Int, width: Int) -> UInt64 {
-        let slot = index / 8
-        let lane = index % 8
+        let slot = index >> 3
+        let lane = index & 7
         let low = words[slot] >> (lane * 8)
         let bits = lane + width <= 8 ? low : low | words[slot + 1] << ((8 - lane) * 8)
         return bits & mask(width)
     }
 
     @inline(__always) mutating func write(_ bits: UInt64, at index: Int, width: Int) {
-        let slot = index / 8
-        let lane = index % 8
+        let slot = index >> 3
+        let lane = index & 7
+        if width == 8 && lane == 0 {
+            words[slot] = bits
+            return
+        }
         let lowMask = mask(width) << (lane * 8)
         words[slot] = (words[slot] & ~lowMask) | ((bits << (lane * 8)) & lowMask)
         if lane + width > 8 {
             let highMask = mask(lane + width - 8)
             words[slot + 1] = (words[slot + 1] & ~highMask) | ((bits >> ((8 - lane) * 8)) & highMask)
         }
+    }
+
+    func readFloats(at start: Int, count: Int) -> [Float] {
+        guard start & 3 == 0 else {
+            return (0..<count).map { Float(codecBits: read(at: start + $0 * 4, width: 4)) }
+        }
+        let firstLane = (start & 4) >> 2
+        let firstWord = start >> 3
+        return (0..<count).map { index in
+            let lane = index + firstLane
+            let word = words[firstWord + (lane >> 1)] >> ((lane & 1) << 5)
+            return Float(bitPattern: UInt32(truncatingIfNeeded: word))
+        }
+    }
+
+    mutating func writeFloats(_ samples: [Float], at start: Int) {
+        guard start & 3 == 0 else {
+            for (index, sample) in samples.enumerated() {
+                write(sample.codecBits, at: start + index * 4, width: 4)
+            }
+            return
+        }
+        var index = 0
+        var word = start >> 3
+        if start & 4 != 0 {
+            write(samples[0].codecBits, at: start, width: 4)
+            index = 1
+            word += 1
+        }
+        while index + 1 < samples.count {
+            words[word] = UInt64(samples[index].bitPattern) | (UInt64(samples[index + 1].bitPattern) << 32)
+            index += 2
+            word += 1
+        }
+        if index < samples.count {
+            write(samples[index].codecBits, at: word * 8, width: 4)
+        }
+    }
+
+}
+
+private struct MemoryRegion {
+    let id: Int32
+    let count: Int
+    var wordOffset: Int
+
+    var capacity: Int {
+        let used = (count + 7) / 8
+        return used >= 2 ? 1 << (Int.bitWidth - (used - 1).leadingZeroBitCount) : used
     }
 }
 
@@ -77,11 +130,23 @@ struct MemoryRegion {
     private static let offsetOrigin: UInt32 = 1 << 31
     static let tableBase: Int64 = (1 << 32) | Int64(offsetOrigin)
     let tableBase = Kernel.tableBase
-    private static let tables: MemoryRegion? = try? makeTables()
-    private var nextRegion: Int32 = 2
-    private var regions: [Int32: MemoryRegion] = [:]
+    private static let tables: RegionStorage? = try? makeTables()
+    // Short-lived regions reuse slots. The rest of the ID acts as a
+    // generation so a stale address cannot access the new allocation.
+    private static let slotCount: Int32 = 1 << 12
+    private static let firstOverflowID: Int32 = 1 << 30
+    private var slots: [MemoryRegion?] = [nil, nil]
+    private var reusableIDs: [Int32] = []
+    private var nextOverflowID = firstOverflowID
+    private var overflowRegions: [Int32: MemoryRegion] = [:]
     private var allocatedBytes: Int64 = 0
+    private var arena = RegionStorage(count: 0)
+    private var freedBlocks: [Int: [Int]] = [:]
+    private var activeWords = 0
 
+    var floorGains: [Float]?
+    var fftPlans: [Int: ForwardFFT] = [:]
+    var mdctPlans: [Int: MDCTPlan] = [:]
     var bitReaders: [Int64: OggReadState] = [:]
     var bitWriters: [Int64: OggWriteState] = [:]
     var syncs: [Int64: OggSyncState] = [:]
@@ -96,28 +161,106 @@ struct MemoryRegion {
     public func allocate(_ count: Int64) throws -> Int64 {
         // Keep malformed setup packets from requesting unbounded zero-filled allocations.
         let byteLimit: Int64 = 1 << 28
-        guard let length = Int(exactly: count), count >= 0, count <= byteLimit - allocatedBytes,
-              nextRegion < Int32.max else { throw KernelFault.invalidSize }
-        let id = nextRegion
-        nextRegion += 1
+        guard let length = Int(exactly: count), count >= 0, count <= byteLimit - allocatedBytes else {
+            throw KernelFault.invalidSize
+        }
+        let id: Int32
+        if let reusableID = reusableIDs.last {
+            id = reusableID
+            let region = try makeRegion(id: id, count: length)
+            reusableIDs.removeLast()
+            slots[slotIndex(id)] = region
+        } else if slots.count < Int(Self.slotCount) {
+            id = Int32(slots.count)
+            let region = try makeRegion(id: id, count: length)
+            slots.append(region)
+        } else {
+            guard nextOverflowID < Int32.max else { throw KernelFault.invalidSize }
+            id = nextOverflowID
+            let region = try makeRegion(id: id, count: length)
+            nextOverflowID += 1
+            overflowRegions[id] = region
+        }
         allocatedBytes += count
-        regions[id] = MemoryRegion(count: length)
         return (Int64(id) << 32) | Int64(Self.offsetOrigin)
+    }
+
+    private func makeRegion(id: Int32, count: Int) throws -> MemoryRegion {
+        var region = MemoryRegion(id: id, count: count, wordOffset: 0)
+        let capacity = region.capacity
+        guard capacity > 0 else { return region }
+        if let offset = freedBlocks[capacity]?.popLast() {
+            region.wordOffset = offset
+            arena.words.replaceSubrange(offset..<offset + capacity, with: repeatElement(0, count: capacity))
+        } else {
+            if arena.words.count + capacity > max(131_072, (activeWords + capacity) * 2) {
+                compactArena()
+            }
+            guard capacity <= (Int.max / 8) - arena.words.count else { throw KernelFault.invalidSize }
+            region.wordOffset = arena.words.count
+            arena.words.append(contentsOf: repeatElement(0, count: capacity))
+        }
+        activeWords += capacity
+        return region
+    }
+
+    private func compactArena() {
+        var compacted: [UInt64] = []
+        compacted.reserveCapacity(activeWords)
+        func move(_ region: MemoryRegion) -> MemoryRegion {
+            var result = region
+            result.wordOffset = compacted.count
+            if region.capacity > 0 {
+                compacted.append(contentsOf: arena.words[region.wordOffset..<region.wordOffset + region.capacity])
+            }
+            return result
+        }
+        for index in slots.indices {
+            if let region = slots[index] { slots[index] = move(region) }
+        }
+        for (id, region) in overflowRegions {
+            overflowRegions[id] = move(region)
+        }
+        arena.words = compacted
+        freedBlocks.removeAll(keepingCapacity: true)
+    }
+
+    @inline(__always) private func slotIndex(_ id: Int32) -> Int {
+        Int(id & (Self.slotCount - 1))
+    }
+
+    @inline(__always) private func lookupRegion(_ id: Int32) -> MemoryRegion? {
+        if id >= Self.firstOverflowID { return overflowRegions[id] }
+        let index = slotIndex(id)
+        guard index < slots.count, let region = slots[index], region.id == id else { return nil }
+        return region
     }
 
     public func release(_ address: Int64) {
         guard address > tableBase, UInt32(truncatingIfNeeded: address) == Self.offsetOrigin else { return }
-        if let region = regions.removeValue(forKey: Int32(truncatingIfNeeded: address >> 32)) {
-            allocatedBytes -= Int64(region.count)
-            bitReaders = bitReaders.filter { $0.key >> 32 != address >> 32 }
-            // Writer, sync, and stream state have explicit clear calls in the codec.
+        let id = Int32(truncatingIfNeeded: address >> 32)
+        guard let region = lookupRegion(id) else { return }
+        if id >= Self.firstOverflowID {
+            overflowRegions.removeValue(forKey: id)
+        } else {
+            slots[slotIndex(id)] = nil
+            let nextID = id + Self.slotCount
+            if nextID < Self.firstOverflowID { reusableIDs.append(nextID) }
         }
+        allocatedBytes -= Int64(region.count)
+        let capacity = region.capacity
+        if capacity > 0 {
+            activeWords -= capacity
+            freedBlocks[capacity, default: []].append(region.wordOffset)
+        }
+        bitReaders = bitReaders.filter { $0.key >> 32 != address >> 32 }
+        // Writer, sync, and stream state have explicit clear calls in the codec.
     }
 
     @inline(__always) func displaced(_ address: Int64, _ displacement: Int64) throws -> Int64 {
-        let index = Int64(UInt32(truncatingIfNeeded: address))
-        let (result, overflow) = index.addingReportingOverflow(displacement)
-        guard address > 0, !overflow, let offset = UInt32(exactly: result) else { throw KernelFault.invalidAddress }
+        let low = UInt64(UInt32(truncatingIfNeeded: address))
+        let offset = low &+ UInt64(bitPattern: displacement)
+        guard address > 0, offset <= UInt64(UInt32.max) else { throw KernelFault.invalidAddress }
         return (address & ~Int64(UInt32.max)) | Int64(offset)
     }
 
@@ -133,116 +276,161 @@ struct MemoryRegion {
         return result
     }
 
-    @inline(__always) private func range(_ address: Int64, count: Int, writable: Bool = false) throws -> (Int32, Int) {
+    @inline(__always) private func range(_ address: Int64, count: Int) throws -> (MemoryRegion, Int) {
         let id = Int32(truncatingIfNeeded: address >> 32)
-        let length = id == 1 && !writable ? Self.tables?.count : regions[id]?.count
-        guard let length, let start = Int(exactly: Int64(UInt32(truncatingIfNeeded: address)) - Int64(Self.offsetOrigin)),
-              count >= 0, start >= 0, start <= length, count <= length - start else { throw KernelFault.invalidAddress }
-        return (id, start)
+        let region = lookupRegion(id)
+        let start = Int(Int32(truncatingIfNeeded: address ^ Int64(Self.offsetOrigin)))
+        guard let region, start >= 0, count >= 0, count <= region.count - start else {
+            throw KernelFault.invalidAddress
+        }
+        return (region, start)
+    }
+
+    @inline(__always) private func position(_ address: Int64, count: Int) throws -> Int {
+        let (region, offset) = try range(address, count: count)
+        return region.wordOffset * 8 + offset
+    }
+
+    @inline(__always) private func tableRange(_ address: Int64, count: Int) throws -> (RegionStorage, Int)? {
+        guard address >> 32 == 1 else { return nil }
+        let offset = UInt32(truncatingIfNeeded: address)
+        guard let tables = Self.tables, offset >= Self.offsetOrigin, count >= 0 else {
+            throw KernelFault.invalidAddress
+        }
+        let start = Int(offset - Self.offsetOrigin)
+        guard start <= tables.count, count <= tables.count - start else { throw KernelFault.invalidAddress }
+        return (tables, start)
     }
 
     @inline(__always) public func load<T: CodecScalar>(_ address: Int64, _ type: T.Type) throws -> T {
         let width = T.byteWidth
         guard (1...8).contains(width) else { throw KernelFault.invalidSize }
-        let (id, start) = try range(address, count: width)
-        let region = id == 1 ? Self.tables : regions[id]
-        guard let region else { throw KernelFault.invalidAddress }
-        return T(codecBits: region.read(at: start, width: width))
+        if let (tables, start) = try tableRange(address, count: width) {
+            return T(codecBits: tables.read(at: start, width: width))
+        }
+        let start = try position(address, count: width)
+        return T(codecBits: arena.read(at: start, width: width))
     }
 
     @inline(__always) public func store<T: CodecScalar>(_ address: Int64, _ value: T) throws {
         let width = T.byteWidth
         guard (1...8).contains(width) else { throw KernelFault.invalidSize }
-        let (id, start) = try range(address, count: width, writable: true)
-        let bits = value.codecBits
-        regions[id]?.write(bits, at: start, width: width)
+        let start = try position(address, count: width)
+        arena.write(value.codecBits, at: start, width: width)
     }
 
     public func bytes(at address: Int64, count: Int) throws -> [UInt8] {
         if count == 0 { return [] }
-        let (id, start) = try range(address, count: count)
-        guard let region = id == 1 ? Self.tables : regions[id] else { throw KernelFault.invalidAddress }
-        return (start..<start + count).map { UInt8(truncatingIfNeeded: region.read(at: $0, width: 1)) }
+        if let (tables, start) = try tableRange(address, count: count) {
+            return (start..<start + count).map { UInt8(truncatingIfNeeded: tables.read(at: $0, width: 1)) }
+        }
+        let start = try position(address, count: count)
+        return (start..<start + count).map { UInt8(truncatingIfNeeded: arena.read(at: $0, width: 1)) }
     }
 
     public func write<C: Collection>(_ bytes: C, at address: Int64) throws where C.Element == UInt8 {
         guard !bytes.isEmpty else { return }
-        let (id, start) = try range(address, count: bytes.count, writable: true)
+        let start = try position(address, count: bytes.count)
         for (offset, byte) in bytes.enumerated() {
-            regions[id]?.write(UInt64(byte), at: start + offset, width: 1)
+            arena.write(UInt64(byte), at: start + offset, width: 1)
         }
     }
 
     public func floats(at address: Int64, count: Int) throws -> [Float] {
         guard count >= 0, count <= Int.max / 4 else { throw KernelFault.invalidSize }
         if count == 0 { return [] }
-        let (id, start) = try range(address, count: count * 4)
-        guard let region = id == 1 ? Self.tables : regions[id] else { throw KernelFault.invalidAddress }
-        return (0..<count).map { Float(codecBits: region.read(at: start + $0 * 4, width: 4)) }
+        if let (tables, start) = try tableRange(address, count: count * 4) {
+            return tables.readFloats(at: start, count: count)
+        }
+        let start = try position(address, count: count * 4)
+        return arena.readFloats(at: start, count: count)
+    }
+
+    func int64s(at address: Int64, count: Int) throws -> [Int64] {
+        guard count >= 0, count <= Int.max / 8 else { throw KernelFault.invalidSize }
+        if count == 0 { return [] }
+        let byteCount = count * 8
+        if let (tables, start) = try tableRange(address, count: byteCount) {
+            return (0..<count).map { Int64(bitPattern: tables.read(at: start + 8 * $0, width: 8)) }
+        }
+        let start = try position(address, count: byteCount)
+        return (0..<count).map { Int64(bitPattern: arena.read(at: start + 8 * $0, width: 8)) }
     }
 
     public func writeFloats(_ samples: [Float], at address: Int64) throws {
         guard samples.count <= Int.max / 4 else { throw KernelFault.invalidSize }
         if samples.isEmpty { return }
-        let (id, start) = try range(address, count: samples.count * 4, writable: true)
-        for (index, sample) in samples.enumerated() {
-            regions[id]?.write(sample.codecBits, at: start + index * 4, width: 4)
-        }
+        let start = try position(address, count: samples.count * 4)
+        arena.writeFloats(samples, at: start)
     }
 
     func fill(at address: Int64, count: Int, with byte: UInt8) throws {
         if count == 0 { return }
-        let (id, start) = try range(address, count: count, writable: true)
+        let start = try position(address, count: count)
         let bits = UInt64(byte) * 0x0101010101010101
         for offset in stride(from: 0, to: count, by: 8) {
-            regions[id]?.write(bits, at: start + offset, width: min(8, count - offset))
+            arena.write(bits, at: start + offset, width: min(8, count - offset))
         }
     }
 
     func copy(to destination: Int64, from source: Int64, count: Int) throws {
         if count == 0 { return }
-        let (sourceID, sourceStart) = try range(source, count: count)
-        let (destID, destStart) = try range(destination, count: count, writable: true)
-        if sourceID == destID {
-            // Keeping an array snapshot preserves bytes for overlapping ranges.
-            guard let snapshot = regions[sourceID] else { throw KernelFault.invalidAddress }
-            copy(snapshot, from: sourceStart, to: destID, offset: destStart, count: count)
-        } else {
-            guard let snapshot = sourceID == 1 ? Self.tables : regions[sourceID] else {
-                throw KernelFault.invalidAddress
+        let offset = try position(destination, count: count)
+        if let (tables, start) = try tableRange(source, count: count) {
+            for index in stride(from: 0, to: count, by: 8) {
+                let width = min(8, count - index)
+                let bits = tables.read(at: start + index, width: width)
+                arena.write(bits, at: offset + index, width: width)
             }
-            copy(snapshot, from: sourceStart, to: destID, offset: destStart, count: count)
+            return
         }
-    }
-
-    private func copy(_ source: MemoryRegion, from start: Int, to id: Int32, offset: Int, count: Int) {
-        for index in stride(from: 0, to: count, by: 8) {
-            let width = min(8, count - index)
-            regions[id]?.write(source.read(at: start + index, width: width), at: offset + index, width: width)
+        let start = try position(source, count: count)
+        if offset > start && offset - start < count {
+            // Copy overlapping bytes from the end when moving to a higher offset.
+            var remaining = count
+            while remaining > 0 {
+                let width = min(8, remaining)
+                remaining -= width
+                let bits = arena.read(at: start + remaining, width: width)
+                arena.write(bits, at: offset + remaining, width: width)
+            }
+        } else {
+            for index in stride(from: 0, to: count, by: 8) {
+                let width = min(8, count - index)
+                let bits = arena.read(at: start + index, width: width)
+                arena.write(bits, at: offset + index, width: width)
+            }
         }
     }
 
     public func bufferSize(_ address: Int64) throws -> Int {
-        let (id, start) = try range(address, count: 0)
-        guard let size = id == 1 ? Self.tables?.count : regions[id]?.count else {
-            throw KernelFault.invalidAddress
+        if let (tables, start) = try tableRange(address, count: 0) {
+            return tables.count - start
         }
-        return size - start
+        let (region, start) = try range(address, count: 0)
+        return region.count - start
     }
 
     public func stringBytes(at address: Int64) throws -> [UInt8] {
-        let (id, start) = try range(address, count: 1)
-        guard let region = id == 1 ? Self.tables : regions[id] else { throw KernelFault.invalidAddress }
+        if let (tables, start) = try tableRange(address, count: 1) {
+            return try stringBytes(start..<tables.count, read: tables.read)
+        }
+        let (region, start) = try range(address, count: 1)
+        let offset = region.wordOffset * 8
+        return try stringBytes(offset + start..<offset + region.count, read: arena.read)
+    }
+
+    private func stringBytes(_ offsets: Range<Int>, read: (Int, Int) -> UInt64) throws -> [UInt8] {
         var bytes: [UInt8] = []
-        for offset in start..<region.count {
-            let byte = UInt8(truncatingIfNeeded: region.read(at: offset, width: 1))
+        for offset in offsets {
+            let byte = UInt8(truncatingIfNeeded: read(offset, 1))
             if byte == 0 { return bytes }
             bytes.append(byte)
         }
         throw KernelFault.invalidAddress
     }
 
-    private static func makeTables() throws -> MemoryRegion {
+    private static func makeTables() throws -> RegionStorage {
         func resource(_ name: String) throws -> Data {
             guard let url = Bundle.module.url(forResource: name, withExtension: "bin", subdirectory: "Tables") else {
                 throw KernelFault.invalidReferenceState
@@ -250,7 +438,7 @@ struct MemoryRegion {
             return try Data(contentsOf: url)
         }
         let setup = try resource("Setup")
-        var result = MemoryRegion(count: setup.count)
+        var result = RegionStorage(count: setup.count)
         for (index, byte) in setup.enumerated() { result.write(UInt64(byte), at: index, width: 1) }
         let relocations = Array(try resource("Relocations"))
         guard relocations.count % 8 == 0 else { throw KernelFault.invalidReferenceState }

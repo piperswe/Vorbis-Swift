@@ -203,12 +203,12 @@ extension Kernel {
                 let v_idxprom52: Int64 = Int64(truncatingIfNeeded: v_i_0)
                 let v_arrayidx53: Int64 = try displaced(v_call, addOffset(0, scaled(Int64(v_idxprom52), 8)))
                 let v_value132: Int64 = try load(v_arrayidx53, Int64.self)
-                try port_mdct_forward(v_value129, v_value88, v_value132)
+                try mdctForward(v_value129, v_value88, v_value132)
                 let v_fft_look: Int64 = try displaced(v_value12, 32)
                 let v_W54: Int64 = try displaced(v_vb, 56)
                 let v_value137: Int64 = try load(v_W54, Int64.self)
                 let v_arrayidx55: Int64 = try displaced(v_fft_look, addOffset(0, scaled(Int64(v_value137), 24)))
-                try port_drft_forward(v_arrayidx55, v_value88)
+                try forwardFFT(v_arrayidx55, v_value88)
                 let v_call56: Float = try port_todB_19(v_value88)
                 let v_add57: Float = v_conv43 + v_call56
                 let v_conv58: Double = Double(v_add57)
@@ -1416,7 +1416,7 @@ extension Kernel {
                 let v_value381: Int64 = try load(v_arrayidx227, Int64.self)
                 let v_arrayidx228: Int64 = try displaced(v_value381, 0)
                 let v_value383: Int64 = try load(v_arrayidx228, Int64.self)
-                try port_mdct_backward(v_value383, v_value376, v_value376)
+                try mdctBackward(v_value383, v_value376, v_value376)
                 v_inc230 = v_i_5 &+ 1
                 v_i_5 = v_inc230
                 block = 35
