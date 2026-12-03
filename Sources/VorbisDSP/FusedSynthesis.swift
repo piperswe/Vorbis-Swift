@@ -47,14 +47,18 @@ extension Kernel {
         var floorPosts: [[Int32]?] = []
         floorPosts.reserveCapacity(channelCount)
         for _ in 0..<channelCount { floorPosts.append(try floorPlan.read(&reader)) }
+        let coded: Range<Int>
         if floorPosts.contains(where: { $0 != nil }) {
+            coded = residuePlan.codedFrames(frames: frames, channels: channelCount)
             try residuePlan.decode(samples: &samples, frames: frames, channels: channelCount, reader: &reader)
+        } else {
+            coded = 0..<0
         }
 
         for step in magnitudes.indices.reversed() {
             let magnitude = Int(magnitudes[step]) * frames
             let angle = Int(angles[step]) * frames
-            for bin in 0..<frames {
+            for bin in coded {
                 let m = samples[magnitude + bin]
                 let a = samples[angle + bin]
                 if a > 0 {
@@ -78,7 +82,8 @@ extension Kernel {
             if let posts {
                 let start = channel * frames
                 var spectrum = Array(samples[start..<start + frames])
-                floorPlan.layout.render(posts, count: frames, clamp: true) { spectrum[$0] *= gains[Int($1)] }
+                // Uncoded bins hold positive zero, which stays zero under the floor gains.
+                floorPlan.layout.render(posts, count: coded.upperBound, clamp: true) { spectrum[$0] *= gains[Int($1)] }
                 input = spectrum
             } else {
                 input = [Float](repeating: 0, count: frames)

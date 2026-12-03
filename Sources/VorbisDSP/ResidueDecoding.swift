@@ -186,9 +186,19 @@ struct Residue2Plan {
         books = rows
     }
 
+    private func partitionCount(frames: Int, channels: Int) -> Int {
+        (min(end, frames * channels) - start) / grouping
+    }
+
+    func codedFrames(frames: Int, channels: Int) -> Range<Int> {
+        let count = partitionCount(frames: frames, channels: channels)
+        guard count > 0 else { return 0..<0 }
+        return (start / channels)..<((start + count * grouping) / channels)
+    }
+
     func decode(samples: inout [Float], frames: Int, channels: Int,
                 reader: inout PacketBitReader) throws {
-        let count = (min(end, frames * channels) - start) / grouping
+        let count = partitionCount(frames: frames, channels: channels)
         guard count > 0 else { return }
         let dimensions = phrasebook.dimensions
         var classifications: [Int] = []
