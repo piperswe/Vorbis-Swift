@@ -83,7 +83,7 @@ extension Kernel {
                 let start = channel * frames
                 var spectrum = Array(samples[start..<start + frames])
                 // Uncoded bins hold positive zero, which stays zero under the floor gains.
-                floorPlan.layout.render(posts, count: coded.upperBound, clamp: true) { spectrum[$0] *= gains[Int($1)] }
+                floorPlan.layout.applyGains(posts, gains: gains, count: coded.upperBound, to: &spectrum)
                 input = spectrum
             } else {
                 input = [Float](repeating: 0, count: frames)

@@ -5,6 +5,30 @@ import Vorbis
 @_spi(Port) @testable import VorbisDSP
 
 final class MemorySafetyTests: XCTestCase {
+    func testDecodedFloorGainRunsMatchLinearInterpolation() {
+        let gains = (1...256).map { Float($0) / 256 }
+        let start = 3
+        for width in [1, 3, 17, 121, 1_024, 32_768] {
+            let end = start + width
+            let input = (0..<(end + 2)).map { index in
+                index.isMultiple(of: 3) ? -Float.zero : Float((index % 37) - 18) / 4
+            }
+            for (level, target): (Int32, Int32) in [(0, 255), (200, 7), (33, 33), (76, 83), (83, 76), (0, 1)] {
+                for stop in [start + width / 2, end] {
+                    var output = input
+                    FloorPacketLayout.applyGainLine(from: start, to: end, stop: stop, level: level,
+                                                    target: target, gains: gains, to: &output)
+                    var expected = input
+                    for bin in start..<stop {
+                        let gainIndex = Int(level + (target - level) * Int32(bin - start) / Int32(width))
+                        expected[bin] *= gains[gainIndex]
+                    }
+                    XCTAssertEqual(output.map(\.bitPattern), expected.map(\.bitPattern))
+                }
+            }
+        }
+    }
+
     func testPackedInverseMDCTPreservesSampleBitsAndAdjacentBytes() throws {
         let kernel = Kernel()
         for size in [64, 1024, 8192] {

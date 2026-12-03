@@ -88,35 +88,87 @@ struct FloorPacketLayout {
         return first + (last - first) * (positions[i] - positions[left]) / (positions[right] - positions[left])
     }
 
-    func render(_ posts: [Int32], count: Int, clamp: Bool, _ apply: (Int, Int32) -> Void) {
+    func render(_ posts: [Int32], count: Int, _ apply: (Int, Int32) -> Void) {
         var start = 0
         var level = posts[0] * multiplier
-        if clamp { level = min(255, max(0, level)) }
         for index in sorted.dropFirst() where posts[index] == posts[index] & 0x7fff {
             let end = Int(positions[index])
-            var target = posts[index] * multiplier
-            if clamp { target = min(255, max(0, target)) }
-            let width = Int32(end - start)
-            let change = target - level
-            let step = change / width
-            let extra = change < 0 ? step - 1 : step + 1
-            let remainder = abs(change) - abs(step * width)
-            var error: Int32 = 0
-            var y = level
-            for bin in start..<max(start, min(end, count)) {
-                apply(bin, y)
-                error += remainder
-                if error >= width {
-                    error -= width
-                    y += extra
-                } else {
-                    y += step
-                }
-            }
+            let target = posts[index] * multiplier
+            Self.renderLine(from: start, to: end, stop: max(start, min(end, count)),
+                            level: level, target: target, apply)
             start = end
             level = target
         }
         for bin in start..<max(start, count) { apply(bin, level) }
+    }
+
+    func applyGains(_ posts: [Int32], gains: [Float], count: Int, to spectrum: inout [Float]) {
+        var start = 0
+        var level = min(255, max(0, posts[0] * multiplier))
+        for index in sorted.dropFirst() where posts[index] == posts[index] & 0x7fff {
+            if start >= count { return }
+            let end = Int(positions[index])
+            let stop = min(end, count)
+            let target = min(255, max(0, posts[index] * multiplier))
+            Self.applyGainLine(from: start, to: end, stop: stop, level: level, target: target,
+                               gains: gains, to: &spectrum)
+            start = end
+            level = target
+        }
+        let gain = gains[Int(level)]
+        for bin in start..<max(start, count) { spectrum[bin] *= gain }
+    }
+
+    static func applyGainLine(from start: Int, to end: Int, stop: Int, level: Int32, target: Int32,
+                              gains: [Float], to spectrum: inout [Float]) {
+        let width = Int32(end - start)
+        let change = target - level
+
+        if change == 0 {
+            let gain = gains[Int(level)]
+            for bin in start..<stop { spectrum[bin] *= gain }
+        } else if abs(change) * 4 < width {
+            // Each gain runs to the first bin after the next Bresenham crossing.
+            let changes = abs(change)
+            let direction: Int32 = change > 0 ? 1 : -1
+            var first = start
+            var crossing = width + changes - 1
+            var y = level
+            while first < stop {
+                let next = min(stop, start + Int(crossing / changes))
+                let gain = gains[Int(y)]
+                for bin in first..<next { spectrum[bin] *= gain }
+                first = next
+                crossing += width
+                y += direction
+            }
+        } else {
+            renderLine(from: start, to: end, stop: stop, level: level, target: target) {
+                spectrum[$0] *= gains[Int($1)]
+            }
+        }
+    }
+
+    @inline(__always)
+    private static func renderLine(from start: Int, to end: Int, stop: Int, level: Int32, target: Int32,
+                                   _ apply: (Int, Int32) -> Void) {
+        let width = Int32(end - start)
+        let change = target - level
+        let step = change / width
+        let extra = change < 0 ? step - 1 : step + 1
+        let remainder = abs(change) - abs(step * width)
+        var error: Int32 = 0
+        var y = level
+        for bin in start..<stop {
+            apply(bin, y)
+            error += remainder
+            if error >= width {
+                error -= width
+                y += extra
+            } else {
+                y += step
+            }
+        }
     }
 }
 
@@ -324,7 +376,7 @@ extension Kernel {
         try store(lookup + 1312, (try load(lookup + 1312, Int64.self)) &+ bits.post)
         try store(lookup + 1320, (try load(lookup + 1320, Int64.self)) &+ 1)
         var curve = [Int32](repeating: 0, count: count)
-        plan.layout.render(posts, count: count, clamp: false) { curve[$0] = $1 }
+        plan.layout.render(posts, count: count) { curve[$0] = $1 }
         try writeInt32s(curve[...], at: output)
         return 1
     }
@@ -365,7 +417,7 @@ extension Kernel {
         }
         let posts = try int32s(at: memo, count: plan.layout.positions.count)
         var amplitudes = try floats(at: output, count: count)
-        plan.layout.render(posts, count: count, clamp: true) { amplitudes[$0] *= gains[Int($1)] }
+        plan.layout.applyGains(posts, gains: gains, count: count, to: &amplitudes)
         try writeFloats(amplitudes, at: output)
         return 1
     }
