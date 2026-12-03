@@ -183,40 +183,44 @@ private struct RegionStorage: Sendable {
         }
     }
 
-    func readFloats(at start: Int, count: Int) -> [Float] {
+    @inline(__always)
+    func read32s<T>(at start: Int, count: Int, _ value: (UInt32) -> T) -> [T] {
         guard start & 3 == 0 else {
-            return (0..<count).map { Float(codecBits: read(at: start + $0 * 4, width: 4)) }
+            return (0..<count).map { value(UInt32(truncatingIfNeeded: read(at: start + $0 * 4, width: 4))) }
         }
         let firstLane = (start & 4) >> 2
         let firstWord = start >> 3
         return (0..<count).map { index in
             let lane = index + firstLane
             let word = words[firstWord + (lane >> 1)] >> ((lane & 1) << 5)
-            return Float(bitPattern: UInt32(truncatingIfNeeded: word))
+            return value(UInt32(truncatingIfNeeded: word))
         }
     }
 
-    mutating func writeFloats(_ samples: [Float], at start: Int) {
+    @inline(__always)
+    mutating func write32s<Values: RandomAccessCollection>(_ values: Values, at start: Int,
+                                                          _ bitPattern: (Values.Element) -> UInt32)
+    where Values.Index == Int {
         guard start & 3 == 0 else {
-            for (index, sample) in samples.enumerated() {
-                write(sample.codecBits, at: start + index * 4, width: 4)
+            for (offset, value) in values.enumerated() {
+                write(UInt64(bitPattern(value)), at: start + offset * 4, width: 4)
             }
             return
         }
-        var index = 0
+        var index = values.startIndex
         var word = start >> 3
         if start & 4 != 0 {
-            write(samples[0].codecBits, at: start, width: 4)
-            index = 1
+            write(UInt64(bitPattern(values[index])), at: start, width: 4)
+            index += 1
             word += 1
         }
-        while index + 1 < samples.count {
-            words[word] = UInt64(samples[index].bitPattern) | (UInt64(samples[index + 1].bitPattern) << 32)
+        while index + 1 < values.endIndex {
+            words[word] = UInt64(bitPattern(values[index])) | (UInt64(bitPattern(values[index + 1])) << 32)
             index += 2
             word += 1
         }
-        if index < samples.count {
-            write(samples[index].codecBits, at: word * 8, width: 4)
+        if index < values.endIndex {
+            write(UInt64(bitPattern(values[index])), at: word * 8, width: 4)
         }
     }
 
@@ -466,26 +470,24 @@ private struct MemoryRegion {
         guard count >= 0, count <= Int.max / 4 else { throw KernelFault.invalidSize }
         if count == 0 { return [] }
         if let (tables, start) = try tableRange(address, count: count * 4) {
-            return tables.readFloats(at: start, count: count)
+            return tables.read32s(at: start, count: count, Float.init(bitPattern:))
         }
         let start = try position(address, count: count * 4)
-        return arena.readFloats(at: start, count: count)
+        return arena.read32s(at: start, count: count, Float.init(bitPattern:))
     }
 
     func int32s(at address: Int64, count: Int) throws -> [Int32] {
         guard count >= 0, count <= Int.max / 4 else { throw KernelFault.invalidSize }
         if count == 0 { return [] }
         let start = try position(address, count: count * 4)
-        return (0..<count).map { Int32(codecBits: arena.read(at: start + $0 * 4, width: 4)) }
+        return arena.read32s(at: start, count: count, Int32.init(bitPattern:))
     }
 
     func writeInt32s(_ values: ArraySlice<Int32>, at address: Int64) throws {
         guard values.count <= Int.max / 4 else { throw KernelFault.invalidSize }
         if values.isEmpty { return }
         let start = try position(address, count: values.count * 4)
-        for (index, value) in values.enumerated() {
-            arena.write(value.codecBits, at: start + index * 4, width: 4)
-        }
+        arena.write32s(values, at: start, UInt32.init(bitPattern:))
     }
 
     func int64s(at address: Int64, count: Int) throws -> [Int64] {
@@ -522,7 +524,7 @@ private struct MemoryRegion {
         guard samples.count <= Int.max / 4 else { throw KernelFault.invalidSize }
         if samples.isEmpty { return }
         let start = try position(address, count: samples.count * 4)
-        arena.writeFloats(samples, at: start)
+        arena.write32s(samples, at: start) { $0.bitPattern }
     }
 
     func fill(at address: Int64, count: Int, with byte: UInt8) throws {

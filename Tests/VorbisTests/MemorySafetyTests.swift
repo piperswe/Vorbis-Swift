@@ -5,6 +5,21 @@ import Vorbis
 @_spi(Port) @testable import VorbisDSP
 
 final class MemorySafetyTests: XCTestCase {
+    func testPackedIntegersPreserveSliceOffsetsAndAdjacentBytes() throws {
+        let kernel = Kernel()
+        let buffer = try kernel.allocate(32)
+        let values: [Int32] = [12, .min, -1, .max, 6]
+        let sentinel = [UInt8](repeating: 0xa9, count: 32)
+        for offset in 0..<8 {
+            try kernel.write(sentinel, at: buffer)
+            let address = buffer + Int64(offset)
+            try kernel.writeInt32s(values[1..<4], at: address)
+            XCTAssertEqual(try kernel.int32s(at: address, count: 3), Array(values[1..<4]))
+            XCTAssertEqual(try kernel.bytes(at: buffer, count: offset), Array(sentinel.prefix(offset)))
+            XCTAssertEqual(try kernel.bytes(at: address + 12, count: 20 - offset), Array(sentinel.prefix(20 - offset)))
+        }
+    }
+
     func testLinearPredictionPreservesAliasedCoefficientWrites() throws {
         let kernel = Kernel()
         let coefficientsAndOutput = try kernel.allocate(12)
