@@ -1,5 +1,23 @@
 // Adapted from Xiph.Org libvorbis 1.3.7 lib/psy.c. See LICENSE.
 
+@inline(__always)
+func normalizedCouplingValue(_ power: Float, negative: Bool) -> Int32 {
+    if power >= 0, power <= 6.25 {
+        // Squared half-integer boundaries preserve round-to-nearest-even.
+        let magnitude: Int32
+        if power <= 0.25 {
+            magnitude = 0
+        } else if power < 2.25 {
+            magnitude = 1
+        } else {
+            magnitude = 2
+        }
+        return negative ? -magnitude : magnitude
+    }
+    let magnitude = Double(power).squareRoot().rounded(.toNearestOrEven)
+    return Int32(exactly: negative ? -magnitude : magnitude) ?? .min
+}
+
 private struct ChannelCoupling {
     private struct Bin {
         var floor: Float
@@ -177,8 +195,7 @@ private struct ChannelCoupling {
                 energy += ratio
                 candidates.append(index)
             } else {
-                let magnitude = Double(ratio).squareRoot().rounded(.toNearestOrEven)
-                let value = Int32(exactly: bin.raw < 0 ? -magnitude : magnitude) ?? .min
+                let value = normalizedCouplingValue(ratio, negative: bin.raw < 0)
                 output[firstBin + index] = value
                 if index >= firstNormalized {
                     bins[binIndex].power = Float(value &* value) * bin.floor

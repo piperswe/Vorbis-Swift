@@ -82,6 +82,18 @@ final class MemorySafetyTests: XCTestCase {
         }
     }
 
+    func testCoupledMagnitudeMatchesReferenceAtSmallRoundingBoundaries() {
+        let boundaries: [Float] = [0, -0.0, 0.25, 2.25, 6.25, 12.25]
+        let powers = boundaries.flatMap { [$0.nextDown, $0, $0.nextUp] } + [.nan, .infinity, -.infinity]
+        for power in powers {
+            for negative in [false, true] {
+                let magnitude = Double(power).squareRoot().rounded(.toNearestOrEven)
+                let expected = Int32(exactly: negative ? -magnitude : magnitude) ?? .min
+                XCTAssertEqual(normalizedCouplingValue(power, negative: negative), expected)
+            }
+        }
+    }
+
     func testLinearPredictionPreservesAliasedCoefficientWrites() throws {
         let kernel = Kernel()
         let coefficientsAndOutput = try kernel.allocate(12)
