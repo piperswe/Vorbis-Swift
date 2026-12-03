@@ -235,6 +235,19 @@ final class MemorySafetyTests: XCTestCase {
         XCTAssertEqual(try kernel.floats(at: values, count: 6), [3, 7, 7, 15, 5, 11])
     }
 
+    func testReadingPackedBytesMatchesAllAlignmentsAndTails() throws {
+        let kernel = Kernel()
+        let block = try kernel.allocate(96)
+        let bytes = (0..<96).map { UInt8(truncatingIfNeeded: $0 * 101 + 11) }
+        try kernel.write(bytes, at: block)
+        for offset in 0..<16 {
+            for count in 0...96 - offset {
+                XCTAssertEqual(try kernel.bytes(at: block + Int64(offset), count: count),
+                               Array(bytes[offset..<offset + count]))
+            }
+        }
+    }
+
     func testPacketWordsMatchOggBitReaderAcrossAlignmentAndEndOfInput() throws {
         let kernel = Kernel()
         let allocation = try kernel.allocate(20)

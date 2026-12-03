@@ -86,19 +86,28 @@ private struct RegionStorage: Sendable {
     }
 
     func readBytes(at start: Int, count: Int) -> [UInt8] {
-        var bytes: [UInt8] = []
-        bytes.reserveCapacity(count)
-        for offset in stride(from: 0, to: count, by: 8) {
-            let width = min(8, count - offset)
-            var word = read(at: start + offset, width: width)
-            for _ in 0..<width {
-                bytes.append(UInt8(truncatingIfNeeded: word))
+        var bytes = [UInt8](repeating: 0, count: count)
+        let wholeBytes = count & ~7
+        for offset in stride(from: 0, to: wholeBytes, by: 8) {
+            let word = read(at: start + offset, width: 8)
+            bytes[offset + 7] = UInt8(truncatingIfNeeded: word >> 56)
+            bytes[offset + 6] = UInt8(truncatingIfNeeded: word >> 48)
+            bytes[offset + 5] = UInt8(truncatingIfNeeded: word >> 40)
+            bytes[offset + 4] = UInt8(truncatingIfNeeded: word >> 32)
+            bytes[offset + 3] = UInt8(truncatingIfNeeded: word >> 24)
+            bytes[offset + 2] = UInt8(truncatingIfNeeded: word >> 16)
+            bytes[offset + 1] = UInt8(truncatingIfNeeded: word >> 8)
+            bytes[offset] = UInt8(truncatingIfNeeded: word)
+        }
+        if wholeBytes < count {
+            var word = read(at: start + wholeBytes, width: count - wholeBytes)
+            for offset in wholeBytes..<count {
+                bytes[offset] = UInt8(truncatingIfNeeded: word)
                 word >>= 8
             }
         }
         return bytes
     }
-
     mutating func writeBytes<C: Collection>(_ bytes: C, at start: Int) where C.Element == UInt8 {
         var word: UInt64 = 0
         var width = 0
