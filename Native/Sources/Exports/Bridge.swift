@@ -36,6 +36,12 @@ enum NativeRecordKind {
     }
 }
 
+struct NativeFileHeaderState: Equatable {
+    let links: Int32
+    let ready: Int32
+    let currentLink: Int32
+}
+
 final class NativeRecord {
     let host: Int
     let address: Int64
@@ -47,6 +53,7 @@ final class NativeRecord {
     var aliases: [Int] = []
     var fileInfoBase: Int64 = 0
     var fileCommentBase: Int64 = 0
+    var fileHeaderState: NativeFileHeaderState?
     var commentList: Int64?
     var commentVendor: Int64?
     var commentCount: Int?
