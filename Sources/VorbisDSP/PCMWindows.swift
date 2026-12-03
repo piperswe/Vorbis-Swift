@@ -1,6 +1,14 @@
 // Adapted from Xiph.Org libvorbis 1.3.7 lib/block.c and lib/floor1.c. See LICENSE.
 
 extension Kernel {
+    func windowWeights(_ index: Int32, count: Int) throws -> [Float] {
+        let address = try port__vorbis_window_get(index)
+        if let cached = pcmWindows[address], cached.count == count { return cached }
+        let weights = try floats(at: address, count: count)
+        pcmWindows[address] = weights
+        return weights
+    }
+
     func overlapSynthesis(_ state: Int64, _ block: Int64, _ backend: Int64, _ halfRate: Int32,
                           _ previousCenter: Int32, _ center: Int32, _ currentSize: Int32,
                           _ smallSize: Int32, _ largeSize: Int32) throws {
@@ -16,14 +24,7 @@ extension Kernel {
         let longWindow = previousLong && currentLong
         let size = Int(longWindow ? largeSize : smallSize)
         let windowIndex = try load(backend + (longWindow ? 12 : 8), Int32.self)
-        let window = try port__vorbis_window_get(windowIndex &- halfRate)
-        let weights: [Float]
-        if let cached = synthesisWindows[window], cached.count == size {
-            weights = cached
-        } else {
-            weights = try floats(at: window, count: size)
-            synthesisWindows[window] = weights
-        }
+        let weights = try windowWeights(windowIndex &- halfRate, count: size)
 
         let sizeDifference = (Int64(largeSize) - Int64(smallSize)) / 2
         let previousShift = previousLong && !currentLong ? sizeDifference : 0

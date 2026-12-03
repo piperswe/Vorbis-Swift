@@ -362,7 +362,7 @@ private struct MemoryRegion {
     var floorEncoders: [Int64: FloorEncodingPlan] = [:]
     var floorDecoders: [Int64: FloorDecodingPlan] = [:]
     var floorGains: [Float]?
-    var synthesisWindows: [Int64: [Float]] = [:]
+    var pcmWindows: [Int64: [Float]] = [:]
     var fftPlans: [Int: ForwardFFT] = [:]
     var mdctPlans: [Int: MDCTPlan] = [:]
     var bitReaders: [Int64: OggReadState] = [:]

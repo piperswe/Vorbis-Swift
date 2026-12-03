@@ -76,8 +76,13 @@ extension Kernel {
         }
         let leftCount = Int(previousSize) / 2
         let rightCount = Int(nextSize) / 2
-        let left = try floats(at: port__vorbis_window_get(leftIndex), count: leftCount)
-        let right = try floats(at: port__vorbis_window_get(rightIndex), count: rightCount)
+        let left = try windowWeights(leftIndex, count: leftCount)
+        let right: [Float]
+        if leftIndex == rightIndex && leftCount == rightCount {
+            right = left
+        } else {
+            right = try windowWeights(rightIndex, count: rightCount)
+        }
         let leftStart = (samples.count - Int(previousSize)) / 4
         let rightStart = samples.count / 2 + (samples.count - Int(nextSize)) / 4
         let rightEnd = rightStart + rightCount
