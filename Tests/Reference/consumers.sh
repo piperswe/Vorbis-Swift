@@ -50,5 +50,21 @@ int main(int argc, char **argv) {
     return ov_clear(&vf);
 }
 C
-swift run --package-path "$work/SwiftClient" -c release -j 6 Client
-swift run --package-path "$work/CClient" -c release -j 6 Client "$root/Tests/VorbisTests/Fixtures/stereo.ogg"
+run_client() {
+    local package_path=$1 bin
+    shift
+    local options=(--package-path "$package_path" -c release)
+    swift build "${options[@]}" -j 6 --product Client
+    bin=$(swift build "${options[@]}" --show-bin-path)
+    if [[ $(uname -s) == Darwin ]]; then
+        # Ad-hoc sign the downstream binaries before launching them on macOS.
+        if [[ -f "$bin/libVorbisC.dylib" ]]; then
+            codesign --force --sign - "$bin/libVorbisC.dylib"
+        fi
+        codesign --force --sign - "$bin/Client"
+    fi
+    "$bin/Client" "$@"
+}
+
+run_client "$work/SwiftClient"
+run_client "$work/CClient" "$root/Tests/VorbisTests/Fixtures/stereo.ogg"
