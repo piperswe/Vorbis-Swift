@@ -35,6 +35,8 @@ clang "${includes[@]}" Tests/Reference/controls.c "${link[@]}" -o /work/native-t
 clang "${includes[@]}" Tests/Reference/controls.c -L/work/prefix/lib -lvorbisenc -lvorbisfile -lvorbis -logg -lm -o /work/native-test/controls-c
 for impl in c swift; do /work/native-test/controls-"$impl" /work/fixtures/stereo.ogg > /work/native-test/controls-"$impl".txt; done
 diff -u /work/native-test/controls-{c,swift}.txt
+clang "${includes[@]}" Tests/Reference/buffers.c "${link[@]}" -lm -o /work/native-test/buffers
+/work/native-test/buffers
 bin=$(swift build --scratch-path /work/swift -c release --show-bin-path)
 "$bin/seeking_example" < /work/fixtures/stereo.ogg
 for example in decoder_example vorbisfile_example; do

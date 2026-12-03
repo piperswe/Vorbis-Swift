@@ -1,167 +1,205 @@
-@_spi(Native) import Ogg
+import Ogg
 
-// Translate the codec's public Ogg storage into the pinned Swift package's
-// borrowed cursors. Ogg owns the actual bit packing, sync and framing logic.
-private func bitCursor<R>(_ p: Int64, _ body: (inout BitCursor) -> R) -> R {
-    var b = BitCursor()
-    b.byte = Int(load(p, Int64.self))
-    b.bit = Int(load(p + 8, Int32.self))
-    b.buffer = pointer(load(p + 16, Int64.self))?.assumingMemoryBound(to: UInt8.self)
-    b.failed = load(p + 24, Int64.self) == 0
-    b.capacity = Int(load(p + 32, Int64.self))
-    let result = body(&b)
-    store(p, Int64(b.byte))
-    store(p + 8, Int32(b.bit))
-    store(p + 16, address(b.buffer))
-    store(p + 24, b.failed ? 0 : address(b.buffer?.advanced(by: b.byte)))
-    store(p + 32, Int64(b.capacity))
-    return result
+struct OggReadState {
+    var reader: OggBitReader
 }
-func port_oggpack_writeinit(_ p: Int64) {
-    port_llvm_memset_p0_i64(p, 0, 40, false)
-    bitCursor(p) { $0.initializeWriter() }
+
+final class OggWriteState {
+    let writer = OggBitWriter()
+    var exported: Int64 = 0
 }
-func port_oggpack_writeclear(_ p: Int64) { bitCursor(p) { $0.clearWriter() } }
-func port_oggpack_write(_ p: Int64, _ v: Int64, _ n: Int32) {
-    bitCursor(p) { $0.write(UInt32(truncatingIfNeeded: v), Int(n), .leastSignificantFirst) }
+
+final class OggSyncState {
+    let sync = OggSync()
+    var pending: Int64 = 0
+    var pageBytes: Int64 = 0
 }
-func port_oggpack_writetrunc(_ p: Int64, _ bits: Int64) {
-    bitCursor(p) { $0.truncate(Int(bits), .leastSignificantFirst) }
+
+final class OggStreamState {
+    let stream: OggStreamDecoder
+    var packetBytes: Int64 = 0
+
+    init(serial: Int32) { stream = OggStreamDecoder(serialNumber: UInt32(bitPattern: serial)) }
 }
-func port_oggpack_reset(_ p: Int64) { port_oggpack_writetrunc(p, 0) }
-func port_oggpack_readinit(_ p: Int64, _ buffer: Int64, _ n: Int32) {
-    store(p, Int64(0))
-    store(p + 8, Int32(0))
-    store(p + 16, buffer)
-    store(p + 24, buffer)
-    store(p + 32, Int64(n))
-}
-func port_oggpack_get_buffer(_ p: Int64) -> Int64 { load(p + 16, Int64.self) }
-func port_oggpack_bytes(_ p: Int64) -> Int64 { bitCursor(p) { Int64($0.byteCount) } }
-func port_oggpack_look(_ p: Int64, _ n: Int32) -> Int64 {
-    bitCursor(p) { $0.look(Int(n), .leastSignificantFirst).map(Int64.init) ?? -1 }
-}
-func port_oggpack_adv(_ p: Int64, _ n: Int32) { bitCursor(p) { _ = $0.advance(Int(n)) } }
-func port_oggpack_read(_ p: Int64, _ n: Int32) -> Int64 {
-    bitCursor(p) { b in
-        let result = b.look(Int(n), .leastSignificantFirst)
-        _ = b.advance(result == nil ? -1 : Int(n))
-        return result.map(Int64.init) ?? -1
+
+extension Kernel {
+    func port_oggpack_writeinit(_ p: Int64) throws {
+        try port_oggpack_writeclear(p)
+        bitWriters[p] = OggWriteState()
     }
-}
 
-private func stream<R>(_ p: Int64, _ body: (inout StreamStorage) -> R) -> R {
-    var state = StreamStorage()
-    state.body = pointer(load(p, Int64.self))?.assumingMemoryBound(to: UInt8.self)
-    state.bodyCapacity = Int(load(p + 8, Int64.self))
-    state.bodyFill = Int(load(p + 16, Int64.self))
-    state.bodyReturned = Int(load(p + 24, Int64.self))
-    state.laces = pointer(load(p + 32, Int64.self))?.assumingMemoryBound(to: Int32.self)
-    state.granules = pointer(load(p + 40, Int64.self))?.assumingMemoryBound(to: Int64.self)
-    state.laceCapacity = Int(load(p + 48, Int64.self))
-    state.laceFill = Int(load(p + 56, Int64.self))
-    state.lacePacket = Int(load(p + 64, Int64.self))
-    state.laceReturned = Int(load(p + 72, Int64.self))
-    state.headerFill = Int(load(p + 364, Int32.self))
-    state.eos = load(p + 368, Int32.self) != 0
-    state.bos = load(p + 372, Int32.self) != 0
-    state.serial = Int(load(p + 376, Int64.self))
-    state.pageNumber = Int(load(p + 384, Int64.self))
-    state.packetNumber = load(p + 392, Int64.self)
-    state.granule = load(p + 400, Int64.self)
-    let result = body(&state)
-    store(p, address(state.body))
-    store(p + 8, Int64(state.bodyCapacity))
-    store(p + 16, Int64(state.bodyFill))
-    store(p + 24, Int64(state.bodyReturned))
-    store(p + 32, address(state.laces))
-    store(p + 40, address(state.granules))
-    store(p + 48, Int64(state.laceCapacity))
-    store(p + 56, Int64(state.laceFill))
-    store(p + 64, Int64(state.lacePacket))
-    store(p + 72, Int64(state.laceReturned))
-    store(p + 364, Int32(state.headerFill))
-    store(p + 368, Int32(state.eos ? 1 : 0))
-    store(p + 372, Int32(state.bos ? 1 : 0))
-    store(p + 376, Int64(state.serial))
-    store(p + 384, Int64(state.pageNumber))
-    store(p + 392, state.packetNumber)
-    store(p + 400, state.granule)
-    return result
-}
-
-private func sync<R>(_ p: Int64, _ body: (inout SyncStorage) -> R) -> R {
-    var state = SyncStorage()
-    state.data = pointer(load(p, Int64.self))?.assumingMemoryBound(to: UInt8.self)
-    state.capacity = Int(load(p + 8, Int32.self))
-    state.fill = Int(load(p + 12, Int32.self))
-    state.returned = Int(load(p + 16, Int32.self))
-    state.unsynced = load(p + 20, Int32.self) != 0
-    state.headerBytes = Int(load(p + 24, Int32.self))
-    state.bodyBytes = Int(load(p + 28, Int32.self))
-    let result = body(&state)
-    store(p, address(state.data))
-    store(p + 8, Int32(state.capacity))
-    store(p + 12, Int32(state.fill))
-    store(p + 16, Int32(state.returned))
-    store(p + 20, Int32(state.unsynced ? 1 : 0))
-    store(p + 24, Int32(state.headerBytes))
-    store(p + 28, Int32(state.bodyBytes))
-    return result
-}
-func port_ogg_sync_init(_ p: Int64) -> Int32 { port_llvm_memset_p0_i64(p, 0, 32, false); return 0 }
-func port_ogg_sync_clear(_ p: Int64) -> Int32 { sync(p) { $0.clear() }; return 0 }
-func port_ogg_sync_reset(_ p: Int64) -> Int32 { sync(p) { $0.reset() }; return 0 }
-func port_ogg_sync_buffer(_ p: Int64, _ n: Int64) -> Int64 { sync(p) { address($0.reserve(Int(n))) } }
-func port_ogg_sync_wrote(_ p: Int64, _ n: Int64) -> Int32 { sync(p) { $0.wrote(Int(n)) ? 0 : -1 } }
-func port_ogg_sync_pageseek(_ p: Int64, _ page: Int64) -> Int64 {
-    sync(p) { s in
-        var header = 0
-        let size = s.seek(verifyChecksum: true, headerLength: &header)
-        if size > 0, page != 0 {
-            let start = address(s.data) + Int64(s.returned - size)
-            store(page, start)
-            store(page + 8, Int64(header))
-            store(page + 16, start + Int64(header))
-            store(page + 24, Int64(size - header))
-        }
-        return Int64(size)
+    func port_oggpack_writeclear(_ p: Int64) throws {
+        if let old = bitWriters.removeValue(forKey: p) { release(old.exported) }
     }
-}
-func port_ogg_stream_init(_ p: Int64, _ serial: Int32) -> Int32 {
-    port_llvm_memset_p0_i64(p, 0, 408, false)
-    return stream(p) { $0.initialize(serial: Int(serial)) ? 0 : -1 }
-}
-func port_ogg_stream_clear(_ p: Int64) -> Int32 { stream(p) { $0.clear() }; return 0 }
-func port_ogg_stream_reset(_ p: Int64) -> Int32 { stream(p) { $0.reset() }; return 0 }
-func port_ogg_stream_reset_serialno(_ p: Int64, _ serial: Int32) -> Int32 {
-    stream(p) { $0.reset(); $0.serial = Int(serial) }; return 0
-}
-private func bytes(_ p: Int64) -> UnsafeBufferPointer<UInt8> {
-    .init(start: pointer(load(p, Int64.self))?.assumingMemoryBound(to: UInt8.self),
-          count: Int(load(p + 8, Int64.self)))
-}
-func port_ogg_stream_pagein(_ p: Int64, _ page: Int64) -> Int32 {
-    stream(p) { $0.ingest(header: bytes(page), payload: bytes(page + 16)) ? 0 : -1 }
-}
-private func nextPacket(_ p: Int64, _ packet: Int64, advance: Bool) -> Int32 {
-    stream(p) { s in
-        s.packet(advance: advance) { payload, granule, number, begin, end in
-            guard packet != 0 else { return }
-            store(packet, address(payload.baseAddress))
-            store(packet + 8, Int64(payload.count))
-            store(packet + 16, Int64(begin))
-            store(packet + 24, Int64(end))
-            store(packet + 32, granule)
-            store(packet + 40, number)
+
+    func port_oggpack_write(_ p: Int64, _ value: Int64, _ bits: Int32) throws {
+        guard let writer = bitWriters[p], (0...32).contains(bits),
+              writer.writer.write(UInt32(truncatingIfNeeded: value), bits: Int(bits)) else {
+            throw KernelFault.invalidReferenceState
         }
     }
+
+    func port_oggpack_writetrunc(_ p: Int64, _ bits: Int64) throws {
+        guard let writer = bitWriters[p], let n = Int(exactly: bits), writer.writer.truncate(to: n) else {
+            throw KernelFault.invalidReferenceState
+        }
+    }
+
+    func port_oggpack_reset(_ p: Int64) throws { try port_oggpack_writetrunc(p, 0) }
+
+    func port_oggpack_readinit(_ p: Int64, _ bytes: Int64, _ count: Int32) throws {
+        bitReaders[p] = .init(reader: OggBitReader(try self.bytes(at: bytes, count: Int(count))))
+        try store(p + 32, Int64(count))
+    }
+
+    func port_oggpack_get_buffer(_ p: Int64) throws -> Int64 {
+        guard let writer = bitWriters[p] else { throw KernelFault.invalidReferenceState }
+        release(writer.exported)
+        let bytes = writer.writer.bytes
+        writer.exported = try allocate(Int64(bytes.count))
+        try write(bytes, at: writer.exported)
+        return writer.exported
+    }
+
+    func port_oggpack_bytes(_ p: Int64) throws -> Int64 {
+        if let writer = bitWriters[p] { return Int64(writer.writer.byteCount) }
+        if let reader = bitReaders[p] { return Int64(reader.reader.byteCount) }
+        throw KernelFault.invalidReferenceState
+    }
+
+    func port_oggpack_look(_ p: Int64, _ bits: Int32) throws -> Int64 {
+        bitReaders[p]?.reader.look(bits: Int(bits)).map(Int64.init) ?? -1
+    }
+
+    func port_oggpack_adv(_ p: Int64, _ bits: Int32) throws {
+        _ = bitReaders[p]?.reader.advance(bits: Int(bits))
+    }
+
+    func port_oggpack_read(_ p: Int64, _ bits: Int32) throws -> Int64 {
+        bitReaders[p]?.reader.read(bits: Int(bits)).map(Int64.init) ?? -1
+    }
+
+    func port_ogg_sync_init(_ p: Int64) throws -> Int32 {
+        _ = try port_ogg_sync_clear(p)
+        syncs[p] = OggSyncState()
+        return 0
+    }
+
+    func port_ogg_sync_clear(_ p: Int64) throws -> Int32 {
+        if let state = syncs.removeValue(forKey: p) {
+            release(state.pending)
+            release(state.pageBytes)
+        }
+        return 0
+    }
+
+    func port_ogg_sync_reset(_ p: Int64) throws -> Int32 {
+        syncs[p]?.sync.reset()
+        return 0
+    }
+
+    func port_ogg_sync_buffer(_ p: Int64, _ count: Int64) throws -> Int64 {
+        guard let state = syncs[p] else { throw KernelFault.invalidReferenceState }
+        release(state.pending)
+        state.pending = try allocate(count)
+        return state.pending
+    }
+
+    func port_ogg_sync_wrote(_ p: Int64, _ count: Int64) throws -> Int32 {
+        guard let state = syncs[p], let count = Int(exactly: count), count >= 0 else { return -1 }
+        let pending = state.pending
+        state.pending = 0
+        defer { release(pending) }
+        return try state.sync.append(bytes(at: pending, count: count)) ? 0 : -1
+    }
+
+    func port_ogg_sync_pageseek(_ p: Int64, _ output: Int64) throws -> Int64 {
+        guard let state = syncs[p] else { throw KernelFault.invalidReferenceState }
+        switch state.sync.seekPage() {
+        case .page(let page):
+            let count = page.header.count + page.body.count
+            if output != 0 {
+                release(state.pageBytes)
+                state.pageBytes = try allocate(Int64(count))
+                let body = state.pageBytes + Int64(page.header.count)
+                try write(page.header, at: state.pageBytes)
+                try write(page.body, at: body)
+                try store(output, state.pageBytes)
+                try store(output + 8, Int64(page.header.count))
+                try store(output + 16, body)
+                try store(output + 24, Int64(page.body.count))
+            }
+            return Int64(count)
+        case .skipped(let count): return -Int64(count)
+        case .needMoreData: return 0
+        }
+    }
+
+    func port_ogg_stream_init(_ p: Int64, _ serial: Int32) throws -> Int32 {
+        _ = try port_ogg_stream_clear(p)
+        streams[p] = OggStreamState(serial: serial)
+        try store(p + 376, Int64(serial))
+        return 0
+    }
+
+    func port_ogg_stream_clear(_ p: Int64) throws -> Int32 {
+        if let state = streams.removeValue(forKey: p) { release(state.packetBytes) }
+        return 0
+    }
+
+    func port_ogg_stream_reset(_ p: Int64) throws -> Int32 {
+        streams[p]?.stream.reset()
+        return 0
+    }
+
+    func port_ogg_stream_reset_serialno(_ p: Int64, _ serial: Int32) throws -> Int32 {
+        streams[p]?.stream.reset(serialNumber: UInt32(bitPattern: serial))
+        try store(p + 376, Int64(serial))
+        return 0
+    }
+
+    func port_ogg_stream_pagein(_ p: Int64, _ record: Int64) throws -> Int32 {
+        guard let state = streams[p],
+              let headerCount = Int(exactly: try load(record + 8, Int64.self)),
+              let bodyCount = Int(exactly: try load(record + 24, Int64.self)),
+              let page = OggPage(header: try bytes(at: load(record, Int64.self), count: headerCount),
+                                 body: try bytes(at: load(record + 16, Int64.self), count: bodyCount)) else { return -1 }
+        return state.stream.submit(page) ? 0 : -1
+    }
+
+    private func nextPacket(_ p: Int64, _ destination: Int64, advance: Bool) throws -> Int32 {
+        guard let state = streams[p] else { return 0 }
+        switch advance ? state.stream.nextPacket() : state.stream.peekPacket() {
+        case .packet(let packet):
+            if destination != 0 {
+                release(state.packetBytes)
+                state.packetBytes = try allocate(Int64(packet.bytes.count))
+                try write(packet.bytes, at: state.packetBytes)
+                try store(destination, state.packetBytes)
+                try store(destination + 8, Int64(packet.bytes.count))
+                try store(destination + 16, Int64(packet.isBeginning ? 1 : 0))
+                try store(destination + 24, Int64(packet.isEnd ? 1 : 0))
+                try store(destination + 32, packet.granulePosition)
+                try store(destination + 40, packet.number)
+            }
+            return 1
+        case .gap: return -1
+        case .needMoreData: return 0
+        }
+    }
+
+    func port_ogg_stream_packetout(_ p: Int64, _ destination: Int64) throws -> Int32 {
+        try nextPacket(p, destination, advance: true)
+    }
+
+    func port_ogg_stream_packetpeek(_ p: Int64, _ destination: Int64) throws -> Int32 {
+        try nextPacket(p, destination, advance: false)
+    }
+
+    func port_ogg_page_granulepos(_ p: Int64) throws -> Int64 { try load(load(p, Int64.self) + 6, Int64.self) }
+    func port_ogg_page_serialno(_ p: Int64) throws -> Int32 { try load(load(p, Int64.self) + 14, Int32.self) }
+    private func pageFlags(_ p: Int64) throws -> Int32 { Int32(try load(load(p, Int64.self) + 5, UInt8.self)) }
+    func port_ogg_page_bos(_ p: Int64) throws -> Int32 { try pageFlags(p) & 2 }
+    func port_ogg_page_eos(_ p: Int64) throws -> Int32 { try pageFlags(p) & 4 }
+    func port_ogg_page_continued(_ p: Int64) throws -> Int32 { try pageFlags(p) & 1 }
 }
-func port_ogg_stream_packetout(_ p: Int64, _ out: Int64) -> Int32 { nextPacket(p, out, advance: true) }
-func port_ogg_stream_packetpeek(_ p: Int64, _ out: Int64) -> Int32 { nextPacket(p, out, advance: false) }
-func port_ogg_page_granulepos(_ p: Int64) -> Int64 { load(load(p, Int64.self) + 6, Int64.self) }
-func port_ogg_page_serialno(_ p: Int64) -> Int32 { load(load(p, Int64.self) + 14, Int32.self) }
-private func flags(_ p: Int64) -> Int32 { Int32(load(load(p, Int64.self) + 5, UInt8.self)) }
-func port_ogg_page_bos(_ p: Int64) -> Int32 { flags(p) & 2 }
-func port_ogg_page_eos(_ p: Int64) -> Int32 { flags(p) & 4 }
-func port_ogg_page_continued(_ p: Int64) -> Int32 { flags(p) & 1 }

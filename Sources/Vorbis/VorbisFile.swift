@@ -2,8 +2,9 @@ import Foundation
 @_spi(Port) import VorbisDSP
 
 public protocol VorbisByteSource: AnyObject {
-    /// Return the number of bytes copied, or zero at end of input.
-    func read(into buffer: UnsafeMutableRawBufferPointer) throws -> Int
+    /// Fill the prefix of the provided buffer and return the byte count, or zero at EOF.
+    /// Preserve the buffer count. The reader reuses the array between calls.
+    func read(into buffer: inout [UInt8]) throws -> Int
     func close()
 }
 public extension VorbisByteSource { func close() {} }
@@ -13,36 +14,20 @@ public protocol VorbisSeekableByteSource: VorbisByteSource {
     func tell() throws -> Int64
 }
 
-private final class SourceContext {
-    let source: any VorbisByteSource
+private final class SourceBuffer {
+    private var bytes: [UInt8] = []
+    private let source: any VorbisByteSource
+
     init(_ source: any VorbisByteSource) { self.source = source }
-    static func get(_ address: Int64) -> SourceContext {
-        Unmanaged<SourceContext>.fromOpaque(raw(address)).takeUnretainedValue()
+
+    func read(size: Int, count: Int) throws -> [UInt8] {
+        let capacity = size * count
+        if bytes.count != capacity { bytes = [UInt8](repeating: 0, count: capacity) }
+        let count = try source.read(into: &bytes)
+        guard bytes.count == capacity, (0...capacity).contains(count) else { throw KernelFault.readFailure }
+        return Array(bytes.prefix(count))
     }
 }
-private typealias ReadCallback = @convention(c) (Int64, Int64, Int64, Int64) -> Int64
-private typealias SeekCallback = @convention(c) (Int64, Int64, Int32) -> Int32
-private typealias CloseCallback = @convention(c) (Int64) -> Int32
-private typealias TellCallback = @convention(c) (Int64) -> Int64
-private let readSource: ReadCallback = { dst, size, count, ctx in
-    guard size > 0, count > 0, count <= Int64(Int.max) / size else { return 0 }
-    do {
-        let capacity = Int(size * count)
-        let n = try SourceContext.get(ctx).source.read(into: .init(start: raw(dst), count: capacity))
-        guard (0...capacity).contains(n) else { throw VorbisError.invalidArgument }
-        return Int64(n) / size
-    } catch { errno = EIO; return 0 }
-}
-private let seekSource: SeekCallback = { ctx, offset, origin in
-    guard let source = SourceContext.get(ctx).source as? any VorbisSeekableByteSource,
-          let origin = VorbisSeekOrigin(rawValue: origin) else { return -1 }
-    do { try source.seek(offset, from: origin); return 0 } catch { return -1 }
-}
-private let tellSource: TellCallback = { ctx in
-    guard let source = SourceContext.get(ctx).source as? any VorbisSeekableByteSource else { return -1 }
-    return (try? source.tell()) ?? -1
-}
-private let closeSource: CloseCallback = { ctx in SourceContext.get(ctx).source.close(); return 0 }
 
 public struct VorbisFilePCM: Sendable {
     public let pcm: VorbisPCM
@@ -61,124 +46,187 @@ public enum VorbisFilePosition: Sendable {
 /// A logical stream can change its format at a link boundary. Each read returns
 /// data from a single link. Frame positions always use the original sample rate.
 public final class VorbisFile {
-    private let record = Record(944)
-    private let context: SourceContext?
+    private let record: Record
+    private var kernel: Kernel { record.kernel }
+    private let sourceToken: Int64
     private var opened = false
-    public init(path: String) throws {
-        context = nil
-        let state = record.addr
-        try path.withCString { try checked(port_ov_fopen(location($0), state)) }
-        opened = true
-    }
-    /// With closeOnDeinit, ownership transfers after a successful open.
-    public init(source: any VorbisByteSource, closeOnDeinit: Bool = true) throws {
-        let context = SourceContext(source)
-        self.context = context
-        let callbacks = Record(32)
-        callbacks.set(Int64(unsafeBitCast(readSource, to: Int.self)))
-        if source is any VorbisSeekableByteSource {
-            callbacks.set(Int64(unsafeBitCast(seekSource, to: Int.self)), at: 8)
-            callbacks.set(Int64(unsafeBitCast(tellSource, to: Int.self)), at: 24)
+
+    public convenience init(path: String) throws {
+        guard let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)) else {
+            throw VorbisError(-1)
         }
-        if closeOnDeinit { callbacks.set(Int64(unsafeBitCast(closeSource, to: Int.self)), at: 16) }
-        try checked(port_ov_open_callbacks(location(Unmanaged.passUnretained(context).toOpaque()),
-                                           record.addr, 0, 0, callbacks.addr))
-        opened = true
+        let kernel = Kernel()
+        do { try self.init(kernel, callbacks: kernel.fileCallbacks(handle)) }
+        catch { try? handle.close(); throw error }
     }
-    deinit { if opened { _ = port_ov_clear(record.addr) } }
-    public var isSeekable: Bool { port_ov_seekable(record.addr) != 0 }
-    public var linkCount: Int { Int(port_ov_streams(record.addr)) }
-    public var rawPosition: Int64 { port_ov_raw_tell(record.addr) }
-    public var framePosition: Int64 { port_ov_pcm_tell(record.addr) }
-    public var timePosition: Double { port_ov_time_tell(record.addr) }
-    public var halfRate: Bool { port_ov_halfrate_p(record.addr) != 0 }
-    public func setHalfRate(_ enabled: Bool) throws { try checked(port_ov_halfrate(record.addr, enabled ? 1 : 0)) }
+
+    /// With closeOnDeinit, ownership transfers after a successful open.
+    public convenience init(source: any VorbisByteSource, closeOnDeinit: Bool = true) throws {
+        let buffer = SourceBuffer(source)
+        var seek: ((Int64, Int32) throws -> Void)?
+        var tell: (() throws -> Int64)?
+        if let seekable = source as? any VorbisSeekableByteSource {
+            seek = { offset, origin in
+                guard let origin = VorbisSeekOrigin(rawValue: origin) else { throw VorbisError.unseekable }
+                try seekable.seek(offset, from: origin)
+            }
+            tell = { try seekable.tell() }
+        }
+        let callbacks = CodecCallbacks(read: buffer.read, seek: seek, close: closeOnDeinit ? {
+            source.close()
+            return 0
+        } : nil, tell: tell)
+        try self.init(Kernel(), callbacks: callbacks)
+    }
+
+    private init(_ kernel: Kernel, callbacks: CodecCallbacks) throws {
+        do {
+            record = try Record(kernel, 944)
+            sourceToken = try kernel.register(callbacks)
+            let callbackRecord = try kernel.callbackRecord(for: callbacks)
+            defer { kernel.release(callbackRecord) }
+            let status = try kernel.port_ov_open_callbacks(sourceToken, record.addr, 0, 0, callbackRecord)
+            let failedRead = kernel.consumeReadFailure(sourceToken)
+            if status != 0 && failedRead { throw VorbisError(-128) }
+            try checked(status)
+            opened = true
+        } catch is KernelFault { throw VorbisError(-129) }
+    }
+
+    deinit {
+        if opened { _ = try? kernel.port_ov_clear(record.addr) }
+        kernel.unregister(sourceToken)
+    }
+
+    public var isSeekable: Bool { (try? kernel.port_ov_seekable(record.addr)) == 1 }
+    public var linkCount: Int { Int((try? kernel.port_ov_streams(record.addr)) ?? 0) }
+    public var rawPosition: Int64 { (try? kernel.port_ov_raw_tell(record.addr)) ?? -131 }
+    public var framePosition: Int64 { (try? kernel.port_ov_pcm_tell(record.addr)) ?? -131 }
+    public var timePosition: Double { (try? kernel.port_ov_time_tell(record.addr)) ?? -131 }
+    public var halfRate: Bool { (try? kernel.port_ov_halfrate_p(record.addr)) == 1 }
+    public func setHalfRate(_ enabled: Bool) throws {
+        try fileOperation { try checked(kernel.port_ov_halfrate(record.addr, enabled ? 1 : 0)) }
+    }
     public func info(link: Int32 = -1) throws -> VorbisStreamInfo {
-        let p = port_ov_info(record.addr, link)
-        guard p != 0 else { throw VorbisError.invalidArgument }
-        return VorbisStreamInfo(p)
+        try fileOperation {
+            let p = try kernel.port_ov_info(record.addr, link)
+            guard p != 0 else { throw VorbisError.invalidArgument }
+            return try VorbisStreamInfo(kernel, p)
+        }
     }
     public func comments(link: Int32 = -1) throws -> VorbisComments {
-        let p = port_ov_comment(record.addr, link)
-        guard p != 0 else { throw VorbisError.invalidArgument }
-        return VorbisComments(p)
+        try fileOperation {
+            let p = try kernel.port_ov_comment(record.addr, link)
+            guard p != 0 else { throw VorbisError.invalidArgument }
+            return try VorbisComments(kernel, p)
+        }
     }
     public func headerByteCount(link: Int32) throws -> Int64 {
         guard isSeekable else { throw VorbisError.unseekable }
         guard link >= 0, Int(link) < linkCount else { throw VorbisError.invalidArgument }
-        let starts = field(record.addr, 72, as: Int64.self)
-        let audio = field(record.addr, 80, as: Int64.self)
-        return field(audio, Int(link) * 8, as: Int64.self) - field(starts, Int(link) * 8, as: Int64.self)
+        return try fileOperation {
+            let starts = try record.get(Int64.self, at: 72)
+            let audio = try record.get(Int64.self, at: 80)
+            return try kernel.load(audio + Int64(link) * 8, Int64.self)
+                - kernel.load(starts + Int64(link) * 8, Int64.self)
+        }
     }
-    public func serialNumber(link: Int32 = -1) -> Int64 { port_ov_serialnumber(record.addr, link) }
-    public func bitrate(link: Int32 = -1) -> Int64 { port_ov_bitrate(record.addr, link) }
-    public var instantaneousBitrate: Int64 { port_ov_bitrate_instant(record.addr) }
-    public func rawTotal(link: Int32 = -1) throws -> Int64 { try valid(port_ov_raw_total(record.addr, link)) }
-    public func frameTotal(link: Int32 = -1) throws -> Int64 { try valid(port_ov_pcm_total(record.addr, link)) }
+    public func serialNumber(link: Int32 = -1) -> Int64 { (try? kernel.port_ov_serialnumber(record.addr, link)) ?? -131 }
+    public func bitrate(link: Int32 = -1) -> Int64 { (try? kernel.port_ov_bitrate(record.addr, link)) ?? -131 }
+    public var instantaneousBitrate: Int64 { (try? kernel.port_ov_bitrate_instant(record.addr)) ?? -131 }
+    public func rawTotal(link: Int32 = -1) throws -> Int64 {
+        try fileOperation { try valid(kernel.port_ov_raw_total(record.addr, link)) }
+    }
+    public func frameTotal(link: Int32 = -1) throws -> Int64 {
+        try fileOperation { try valid(kernel.port_ov_pcm_total(record.addr, link)) }
+    }
     public func timeTotal(link: Int32 = -1) throws -> Double {
-        let result = port_ov_time_total(record.addr, link)
-        guard result >= 0 else { throw VorbisError(Int32(result)) }
-        return result
+        try fileOperation {
+            let result = try kernel.port_ov_time_total(record.addr, link)
+            guard result >= 0 else { throw VorbisError(Int32(exactly: result) ?? -131) }
+            return result
+        }
     }
     public func seek(_ position: VorbisFilePosition, lapped: Bool = false) throws {
-        let p = record.addr
-        let status: Int32
-        switch position {
-        case .byte(let n): status = lapped ? port_ov_raw_seek_lap(p,n) : port_ov_raw_seek(p,n)
-        case .frame(let n, false): status = lapped ? port_ov_pcm_seek_lap(p,n) : port_ov_pcm_seek(p,n)
-        case .frame(let n, true): status = lapped ? port_ov_pcm_seek_page_lap(p,n) : port_ov_pcm_seek_page(p,n)
-        case .time(let t, let page):
-            guard t.isFinite else { throw VorbisError.invalidArgument }
-            if page { status = lapped ? port_ov_time_seek_page_lap(p,t) : port_ov_time_seek_page(p,t) }
-            else { status = lapped ? port_ov_time_seek_lap(p,t) : port_ov_time_seek(p,t) }
+        try fileOperation {
+            let p = record.addr
+            let status: Int32
+            switch position {
+            case .byte(let n): status = try lapped ? kernel.port_ov_raw_seek_lap(p,n) : kernel.port_ov_raw_seek(p,n)
+            case .frame(let n, false): status = try lapped ? kernel.port_ov_pcm_seek_lap(p,n) : kernel.port_ov_pcm_seek(p,n)
+            case .frame(let n, true): status = try lapped ? kernel.port_ov_pcm_seek_page_lap(p,n) : kernel.port_ov_pcm_seek_page(p,n)
+            case .time(let t, let page):
+                guard t.isFinite else { throw VorbisError.invalidArgument }
+                if page { status = try lapped ? kernel.port_ov_time_seek_page_lap(p,t) : kernel.port_ov_time_seek_page(p,t) }
+                else { status = try lapped ? kernel.port_ov_time_seek_lap(p,t) : kernel.port_ov_time_seek(p,t) }
+            }
+            try checked(status)
         }
-        try checked(status)
     }
-    public func crosslap(to other: VorbisFile) throws { try checked(port_ov_crosslap(record.addr, other.record.addr)) }
+    public func crosslap(to other: VorbisFile) throws {
+        try fileOperation { try checked(kernel.crosslap(record.addr, to: other.kernel, file: other.record.addr)) }
+    }
     public func read(maxFrames: Int = 4096) throws -> VorbisFilePCM? {
         guard maxFrames > 0, let count = Int32(exactly: maxFrames) else { throw VorbisError.invalidArgument }
-        let planes = Record(8), link = Record(4)
-        let n = try valid(port_ov_read_float(record.addr, planes.addr, count, link.addr))
-        guard n > 0 else { return nil }
-        let pcm = VorbisPCM(field(planes.addr, 0, as: Int64.self), channels: try info().channels, count: Int(n))
-        return VorbisFilePCM(pcm: pcm, link: Int(field(link.addr, 0, as: Int32.self)))
+        return try fileOperation {
+            let planes = try Record(kernel, 8), link = try Record(kernel, 4)
+            let n = try valid(kernel.port_ov_read_float(record.addr, planes.addr, count, link.addr))
+            guard n > 0 else { return nil }
+            let pcm = try VorbisPCM(kernel, planes.get(Int64.self), channels: info().channels, count: Int(n))
+            return try VorbisFilePCM(pcm: pcm, link: Int(link.get(Int32.self)))
+        }
     }
-    public typealias Filter = (_ channel: Int, _ samples: UnsafeMutableBufferPointer<Float>) -> Void
+
+    /// Edit samples in place and preserve the frame count for each channel.
+    public typealias Filter = (_ channel: Int, _ samples: inout [Float]) -> Void
     public func read(maxBytes: Int, format: VorbisIntegerPCMFormat,
                      filter: Filter? = nil) throws -> (bytes: [UInt8], link: Int)? {
-        guard maxBytes > 0, let count = Int32(exactly: maxBytes) else { throw VorbisError.invalidArgument }
-        let buffer = Record(maxBytes), link = Record(4)
-        let word: Int32, sign: Int32, big: Int32
-        switch format {
-        case .eightBit(let signed): (word,sign,big) = (1,signed ? 1 : 0,0)
-        case .sixteenBit(let signed, let bigEndian): (word,sign,big) = (2,signed ? 1 : 0,bigEndian ? 1 : 0)
-        }
-        let n: Int64
-        if let filter {
-            let context = FilterContext(filter)
-            n = withExtendedLifetime(context) {
-                port_ov_read_filter(record.addr, buffer.addr, count, big, word, sign, link.addr,
-                                    Int64(unsafeBitCast(filterPlanes, to: Int.self)),
-                                    location(Unmanaged.passUnretained(context).toOpaque()))
+        guard maxBytes > 0, let requested = Int32(exactly: maxBytes) else { throw VorbisError.invalidArgument }
+        // One read can return at most a single Vorbis block.
+        let count = min(requested, 8192 * 255 * 2)
+        return try fileOperation {
+            let buffer = try Record(kernel, Int64(count)), link = try Record(kernel, 4)
+            let word: Int32, sign: Int32, big: Int32
+            switch format {
+            case .eightBit(let signed): (word, sign, big) = (1, signed ? 1 : 0, 0)
+            case .sixteenBit(let signed, let bigEndian): (word, sign, big) = (2, signed ? 1 : 0, bigEndian ? 1 : 0)
             }
-        } else { n = port_ov_read(record.addr, buffer.addr, count, big, word, sign, link.addr) }
-        guard try valid(n) > 0 else { return nil }
-        return (Array(UnsafeBufferPointer(start: buffer.storage.assumingMemoryBound(to: UInt8.self), count: Int(n))),
-                Int(field(link.addr, 0, as: Int32.self)))
+            let n: Int64
+            if let filter {
+                let token = try kernel.filterToken { input in
+                    var output = input
+                    for i in output.indices {
+                        let frames = output[i].count
+                        filter(i, &output[i])
+                        guard output[i].count == frames else { throw VorbisError.invalidArgument }
+                    }
+                    return output
+                }
+                defer { kernel.releaseFilter(token) }
+                n = try kernel.port_ov_read_filter(record.addr, buffer.addr, count, big, word, sign, link.addr, -5, token)
+            } else {
+                n = try kernel.port_ov_read(record.addr, buffer.addr, count, big, word, sign, link.addr)
+            }
+            guard try valid(n) > 0 else { return nil }
+            return try (kernel.bytes(at: buffer.addr, count: Int(n)), Int(link.get(Int32.self)))
+        }
     }
+
+    private func fileOperation<T>(_ body: () throws -> T) throws -> T {
+        do {
+            let result = try body()
+            if kernel.consumeReadFailure(sourceToken) { throw VorbisError(-128) }
+            return result
+        } catch {
+            if kernel.consumeReadFailure(sourceToken) { throw VorbisError(-128) }
+            if case KernelFault.invalidSize = error { throw VorbisError.invalidArgument }
+            if error is KernelFault { throw VorbisError(-129) }
+            throw error
+        }
+    }
+
     private func valid(_ n: Int64) throws -> Int64 {
-        guard n >= 0 else { throw VorbisError(Int32(n)) }
+        guard n >= 0 else { throw VorbisError(Int32(exactly: n) ?? -129) }
         return n
-    }
-}
-private final class FilterContext {
-    let callback: VorbisFile.Filter
-    init(_ callback: @escaping VorbisFile.Filter) { self.callback = callback }
-}
-private let filterPlanes: @convention(c) (Int64, Int64, Int64, Int64) -> Void = { planes, channels, frames, ctx in
-    let box = Unmanaged<FilterContext>.fromOpaque(raw(ctx)).takeUnretainedValue()
-    for i in 0..<Int(channels) {
-        let p = field(planes, i * 8, as: Int64.self)
-        box.callback(i, .init(start: raw(p).assumingMemoryBound(to: Float.self), count: Int(frames)))
     }
 }

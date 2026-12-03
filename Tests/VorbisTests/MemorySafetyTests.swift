@@ -1,0 +1,80 @@
+import Foundation
+import XCTest
+import Vorbis
+@_spi(Port) @testable import VorbisDSP
+
+final class MemorySafetyTests: XCTestCase {
+    func testRangesOverflowAndStaleAllocations() throws {
+        let kernel = Kernel()
+        let left = try kernel.allocate(16)
+        let right = try kernel.allocate(16)
+        XCTAssertEqual(try kernel.bytes(at: left, count: 16), Array(repeating: 0, count: 16))
+        XCTAssertThrowsError(try kernel.load(left + 12, Int64.self))
+        XCTAssertThrowsError(try kernel.store(left + 16, UInt8(2)))
+        XCTAssertThrowsError(try kernel.load(kernel.displaced(left, -1), UInt8.self))
+        XCTAssertThrowsError(try kernel.displaced(left, .max))
+        XCTAssertThrowsError(try kernel.allocate(.max))
+        XCTAssertThrowsError(try kernel.scaled(.max, 2))
+        XCTAssertThrowsError(try kernel.signedDivision(Int32.min, -1, remainder: false))
+        XCTAssertThrowsError(try kernel.signedDivision(Int32(1), 0, remainder: true))
+        kernel.release(left)
+        XCTAssertThrowsError(try kernel.load(left, UInt8.self))
+        XCTAssertEqual(try kernel.load(right, UInt8.self), 0)
+    }
+
+    func testUnalignedCopiesOverlapInBothDirections() throws {
+        let kernel = Kernel()
+        let buffer = try kernel.allocate(12)
+        try kernel.store(buffer + 3, Int64(bitPattern: 0x1020304050607080))
+        XCTAssertEqual(try kernel.load(buffer + 3, Int64.self), 0x1020304050607080)
+        let original = Array(UInt8(0)...11)
+        try kernel.write(original, at: buffer)
+        try kernel.copy(to: buffer + 2, from: buffer, count: 10)
+        XCTAssertEqual(try kernel.bytes(at: buffer, count: 12), [0, 1] + Array(original.prefix(10)))
+        try kernel.copy(to: buffer, from: buffer + 2, count: 10)
+        XCTAssertEqual(try kernel.bytes(at: buffer, count: 10), Array(original.prefix(10)))
+    }
+
+    func testInvalidSourceReadLeavesOwnershipWithCaller() {
+        for mode in InvalidSource.Mode.allCases {
+            let source = InvalidSource(mode: mode)
+            XCTAssertThrowsError(try VorbisFile(source: source)) { error in
+                XCTAssertEqual(error as? VorbisError, VorbisError(-128))
+            }
+            XCTAssertEqual(source.closes, 0)
+        }
+    }
+
+    func testResizingFilterLeavesFramesAvailable() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "stereo", withExtension: "ogg", subdirectory: "Fixtures"))
+        let reader = try VorbisFile(path: url.path)
+        let control = try VorbisFile(path: url.path)
+        let format = VorbisIntegerPCMFormat.sixteenBit(signed: true, bigEndian: false)
+        XCTAssertThrowsError(try reader.read(maxBytes: 256, format: format) { _, samples in samples.append(1) }) {
+            XCTAssertEqual($0 as? VorbisError, .invalidArgument)
+        }
+        XCTAssertEqual(try reader.read(maxBytes: 256, format: format)?.bytes,
+                       try control.read(maxBytes: 256, format: format)?.bytes)
+    }
+}
+
+private final class InvalidSource: VorbisByteSource {
+    enum Mode: CaseIterable { case negative, tooLarge, resized }
+
+    let mode: Mode
+    var closes = 0
+
+    init(mode: Mode) { self.mode = mode }
+
+    func read(into buffer: inout [UInt8]) -> Int {
+        switch mode {
+        case .negative: return -1
+        case .tooLarge: return buffer.count + 1
+        case .resized:
+            buffer.append(0)
+            return 1
+        }
+    }
+
+    func close() { closes += 1 }
+}

@@ -8,9 +8,9 @@ private func message(_ text: String) { FileHandle.standardError.write(Data((text
 
 private class StandardInput: VorbisByteSource {
     let input = FileHandle.standardInput
-    func read(into buffer: UnsafeMutableRawBufferPointer) throws -> Int {
+    func read(into buffer: inout [UInt8]) throws -> Int {
         let data = try input.read(upToCount: buffer.count) ?? Data()
-        data.copyBytes(to: buffer)
+        buffer.replaceSubrange(0..<data.count, with: data)
         return data.count
     }
 }

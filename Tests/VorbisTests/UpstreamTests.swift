@@ -5,7 +5,7 @@ import Ogg
 @_spi(Port) import VorbisDSP
 
 final class UpstreamTests: XCTestCase {
-    func testSharedbookDequantization() {
+    func testSharedbookDequantization() throws {
         let complete: [Int64] = [0,1,2,3,4,5,6,7,8,3,6,1]
         let partial: [Int64] = [0,7,2]
         let cases: [(dimension: Int64, entries: Int64, map: Int32, sequential: Int32, quant: [Int64], expected: [Float]?)] = [
@@ -22,20 +22,27 @@ final class UpstreamTests: XCTestCase {
                 -3,-6,-7,4,1,0,-1,-4,-5,-3,1,0,4,8,7,-1,3,2,-3,-4,-5,4,3,2,-1,-2,-3])
         ]
         for c in cases {
-            let book = Record(72)
-            book.set(c.dimension); book.set(c.entries, at: 8); book.set(c.map, at: 24)
-            book.set(Int64(-533200896), at: 32); book.set(Int64(1611661312), at: 40)
-            book.set(Int32(4), at: 48); book.set(c.sequential, at: 52)
-            c.quant.withUnsafeBufferPointer { list in
-                book.set(location(list.baseAddress), at: 56)
-                let result = port__book_unquantize(book.addr, Int32(c.entries), 0)
-                guard let expected = c.expected else { XCTAssertEqual(result, 0); return }
+            let kernel = Kernel()
+            let book = try Record(kernel, 72)
+            let quant = try Record(kernel, Int64(c.quant.count) * 8)
+            try book.set(c.dimension)
+            try book.set(c.entries, at: 8)
+            try book.set(c.map, at: 24)
+            try book.set(Int64(-533200896), at: 32)
+            try book.set(Int64(1611661312), at: 40)
+            try book.set(Int32(4), at: 48)
+            try book.set(c.sequential, at: 52)
+            try book.set(c.quant.isEmpty ? Int64(0) : quant.addr, at: 56)
+            for (i, value) in c.quant.enumerated() { try quant.set(value, at: Int64(i) * 8) }
+            let result = try kernel.port__book_unquantize(book.addr, Int32(c.entries), 0)
+            if let expected = c.expected {
                 XCTAssertNotEqual(result, 0)
-                guard result != 0 else { return }
-                defer { free(raw(result)) }
+                defer { kernel.release(result) }
                 for (i, sample) in expected.enumerated() {
-                    XCTAssertEqual(field(result, i * 4, as: Float.self), sample, accuracy: 0.0001)
+                    XCTAssertEqual(try kernel.load(result + Int64(i) * 4, Float.self), sample, accuracy: 0.0001)
                 }
+            } else {
+                XCTAssertEqual(result, 0)
             }
         }
     }
@@ -116,10 +123,10 @@ final class MemorySource: VorbisByteSource {
     var offset = 0
     var closes = 0
     init(_ bytes: [UInt8], maxRead: Int = 4096) { self.bytes = bytes; self.maxRead = maxRead }
-    func read(into buffer: UnsafeMutableRawBufferPointer) -> Int {
+    func read(into buffer: inout [UInt8]) -> Int {
         let n = min(buffer.count, maxRead, bytes.count - offset)
         if n > 0 {
-            bytes.withUnsafeBytes { buffer.baseAddress!.copyMemory(from: $0.baseAddress! + offset, byteCount: n) }
+            buffer.replaceSubrange(0..<n, with: bytes[offset..<offset + n])
             offset += n
         }
         return n

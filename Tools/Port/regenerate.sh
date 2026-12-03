@@ -16,36 +16,23 @@ tar xf "$2" -C "$work"
 ogg="$work/libogg-1.3.6/include"
 src="$work/libvorbis-1.3.7"
 cp Native/Sources/VorbisC/include/ogg/config_types.h "$ogg/ogg/"
-mkdir -p "$work"/{wide,watch,out,Native/Sources/Exports}
-cp -R Native/Sources/VorbisC "$work/Native/Sources/"
+mkdir -p "$work/wide" "$work/out"
 image=swift@sha256:e38e277944fab5b019177455679ffc4fdb2b19dd7eecf37698e5b6c5e58a1710
 docker run --rm --platform linux/amd64 -v "$src:/src:ro" -v "$ogg:/ogg:ro" \
     -v "$root/Tools/Port:/tools:ro" -v "$work/wide:/ir" "$image" sh /tools/compile.sh
 llvm=${LLVM_BIN:-$(brew --prefix llvm)/bin}
 [[ $("$llvm/llvm-config" --version) == 23.1.5 ]]
-sh Tools/Port/compile-watch.sh "$src" "$ogg" "$work/watch" "$llvm/clang"
 "$llvm/clang++" $("$llvm/llvm-config" --cxxflags --ldflags --libs core irreader) \
     -std=c++17 -isysroot "$(xcrun --show-sdk-path)" Tools/Port/extract.cpp -o "$work/extract"
 export LC_ALL=C
-for layout in wide watch; do
-    ir="$work/$layout"
-    "$llvm/llvm-link" "$ir"/*.bc -o "$ir/all.link"
-    "$llvm/opt" -passes='always-inline,function(sroa,mem2reg,simplifycfg),globaldce' "$ir/all.link" -o "$ir/codec.ir"
-    "$work/extract" "$ir/codec.ir" "$ir/tables.bin" > "$ir/module.json"
-    if [[ $layout == watch ]]; then
-        python3 Tools/Port/units.py "$ir" "$llvm" darwin
-        python3 Tools/Port/emit.py "$ir/module.json" "$ir/tables.bin" "$work/out" "$work/Native" "$work/wide/module.json" --watch32
-    else
-        python3 Tools/Port/units.py "$ir" "$llvm"
-        python3 Tools/Port/emit.py "$ir/module.json" "$ir/tables.bin" "$work/out" "$work/Native"
-    fi
-done
-for dir in Generated Tables Watch32; do
+ir="$work/wide"
+"$llvm/llvm-link" "$ir"/*.bc -o "$ir/all.link"
+"$llvm/opt" -passes='always-inline,function(sroa,mem2reg,simplifycfg),globaldce' "$ir/all.link" -o "$ir/codec.ir"
+"$work/extract" "$ir/codec.ir" "$ir/tables.bin" > "$ir/module.json"
+python3 Tools/Port/units.py "$ir" "$llvm"
+python3 Tools/Port/emit.py "$ir/module.json" "$ir/tables.bin" "$work/out"
+for dir in Generated Tables; do
     if $write; then cp -R "$work/out/$dir/." "Sources/VorbisDSP/$dir/"; fi
     diff -qr "$work/out/$dir" "Sources/VorbisDSP/$dir"
 done
-for file in Exports.swift WatchExports.swift; do
-    if $write; then cp "$work/Native/Sources/Exports/$file" "Native/Sources/Exports/$file"; fi
-    cmp "$work/Native/Sources/Exports/$file" "Native/Sources/Exports/$file"
-done
-echo "Both Swift layouts, C exports and all tables match the verified archives."
+echo "The Swift codec and tables match the verified archives."

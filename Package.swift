@@ -8,8 +8,7 @@ let package = Package(
     platforms: [.macOS(.v12), .iOS(.v15), .tvOS(.v15), .watchOS(.v8), .visionOS(.v1)],
     products: [.library(name: "Vorbis", targets: ["Vorbis"])] + examples.map { .executable(name: $0, targets: [$0]) },
     dependencies: [
-        .package(url: "https://github.com/piperswe/Ogg-Swift.git",
-                 revision: "7b93ec378653c008db1e2834ccac40e7b03327a9")
+        .package(url: "https://github.com/piperswe/Ogg-Swift.git", exact: "0.1.0")
     ],
     targets: [
         .target(name: "VorbisDSP", dependencies: [.product(name: "Ogg", package: "Ogg-Swift")],
