@@ -987,6 +987,7 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_vorbis_book_init_decode(_ v_c: Int64, _ v_s: Int64) throws -> Int32 {
+        if let result = try initializeDecodingCodebook(v_c, v_s) { return result }
         var v_call: Int64 = 0
         var v_call183: Int32 = 0
         var v_conv213: Int32 = 0

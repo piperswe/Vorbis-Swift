@@ -70,6 +70,8 @@ def emit(name, f):
     lines = [signature(name, f, visibility)+' {']
     if name == 'vorbis_ftoi':
         return lines + ['    referenceRound(v_f)', '}']
+    if name == 'vorbis_book_init_decode':
+        lines.append('    if let result = try initializeDecodingCodebook(v_c, v_s) { return result }')
     if name == '_ve_envelope_clear':
         lines.append('    envelopeAmplitudePlans.removeValue(forKey: v_e)')
     if name == '_vp_psy_clear':
