@@ -144,6 +144,7 @@ private struct MemoryRegion {
     private var freedBlocks: [Int: [Int]] = [:]
     private var activeWords = 0
 
+    var toneMaskPlans: [Int64: ToneMaskPlan] = [:]
     var floorGains: [Float]?
     var fftPlans: [Int: ForwardFFT] = [:]
     var mdctPlans: [Int: MDCTPlan] = [:]

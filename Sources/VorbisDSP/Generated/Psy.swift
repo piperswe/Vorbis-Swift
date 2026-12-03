@@ -1249,6 +1249,7 @@ extension Kernel {
     }
 
     func port__vp_psy_clear(_ v_p: Int64) throws -> Void {
+        toneMaskPlans.removeValue(forKey: v_p)
         var v_i_0: Int32 = 0
         var v_i_1: Int32 = 0
         var v_inc: Int32 = 0

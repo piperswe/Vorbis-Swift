@@ -407,8 +407,8 @@ extension Kernel {
                 let v_idxprom162: Int64 = Int64(truncatingIfNeeded: v_i_1)
                 let v_arrayidx163: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom162), 4)))
                 let v_value296: Float = try load(v_arrayidx163, Float.self)
-                try port__vp_tonemask(v_add_ptr22, v_value258, v_call123, v_global_ampmax_0, v_value296)
-                try port__vp_offset_and_mix(v_add_ptr22, v_call119, v_call123, 1, v_value258, v_value253, v_add_ptr139)
+                try toneMask(v_add_ptr22, v_value258, v_call123, v_global_ampmax_0, v_value296)
+                try mixNoiseAndTone(v_add_ptr22, v_call119, v_call123, 1, v_value258, v_value253, v_add_ptr139)
                 let v_floor_type: Int64 = try displaced(v_value8, 1320)
                 let v_floorsubmap: Int64 = try displaced(v_value53, 1028)
                 let v_idxprom164: Int64 = Int64(truncatingIfNeeded: v_value250)
@@ -463,7 +463,7 @@ extension Kernel {
                 block = 25
                 continue
             case 20: // if.then187
-                try port__vp_offset_and_mix(v_add_ptr22, v_call119, v_call123, 2, v_value258, v_value253, v_add_ptr139)
+                try mixNoiseAndTone(v_add_ptr22, v_call119, v_call123, 2, v_value258, v_value253, v_add_ptr139)
                 let v_flr188: Int64 = try displaced(v_value12, 88)
                 let v_value344: Int64 = try load(v_flr188, Int64.self)
                 let v_floorsubmap189: Int64 = try displaced(v_value53, 1028)
@@ -479,7 +479,7 @@ extension Kernel {
                 let v_value355: Int64 = try load(v_arrayidx196, Int64.self)
                 let v_arrayidx197: Int64 = try displaced(v_value355, 112)
                 try store(v_arrayidx197, Int64(v_call194))
-                try port__vp_offset_and_mix(v_add_ptr22, v_call119, v_call123, 0, v_value258, v_value253, v_add_ptr139)
+                try mixNoiseAndTone(v_add_ptr22, v_call119, v_call123, 0, v_value258, v_value253, v_add_ptr139)
                 let v_flr198: Int64 = try displaced(v_value12, 88)
                 let v_value360: Int64 = try load(v_flr198, Int64.self)
                 let v_floorsubmap199: Int64 = try displaced(v_value53, 1028)

@@ -70,6 +70,8 @@ def emit(name, f):
     lines = [signature(name, f, visibility)+' {']
     if name == 'vorbis_ftoi':
         return lines + ['    referenceRound(v_f)', '}']
+    if name == '_vp_psy_clear':
+        lines.append('    toneMaskPlans.removeValue(forKey: v_p)')
     blocks = dict(f['blocks'])
     if name == 'render_line':
         table = next(i['args'][0] for instrs in blocks.values() for i in instrs
@@ -171,14 +173,16 @@ def emit(name, f):
                 target=a[-1]; params=i['signature']
                 passed=[value(v,p) for v,p in zip(a,params)]
                 if target.startswith('@'):
-                    name = target[1:]
+                    callee_name = target[1:]
                     callee = {
                         'mdct_forward': 'mdctForward',
                         'mdct_backward': 'mdctBackward',
                         'drft_forward': 'forwardFFT',
                         'bark_noise_hybridmp': 'barkNoiseMask',
-                    }.get(name, fn(name))
-                    if name == 'qsort' and a[-2] == '@apsort':
+                        '_vp_tonemask': 'toneMask',
+                        '_vp_offset_and_mix': 'mixNoiseAndTone',
+                    }.get(callee_name, fn(callee_name))
+                    if callee_name == 'qsort' and a[-2] == '@apsort':
                         callee = 'sortAmplitudePointers'
                         passed = passed[:2]
                 else:
