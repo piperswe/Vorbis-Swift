@@ -1,0 +1,229 @@
+Tools/Port/compile.sh
+  s_db808b8f21ac0b::t_f15df07825eff5 1-5,7-8
+  s_db808b8f21ac0b::t_995f52f89a7812 6
+Sources/VorbisDSP/Watch32/Tables.swift
+  s_db808b8f21ac0b::t_fbadafe0ac007b 1-6445
+Sources/VorbisDSP/Watch32/WatchFloor1.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-3210
+Tests/Reference/verify-linux.sh
+  s_db808b8f21ac0b::t_c29150dc6890fe 34-37
+  s_db808b8f21ac0b::t_e71e598686cca2 1-33,38-50
+Sources/VorbisDSP/Watch32/WatchInfo.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-2269
+README.md
+  s_db808b8f21ac0b::t_84d1a9069d5535 1-73
+Sources/VorbisDSP/Generated/Mdct.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-1978
+Sources/VorbisDSP/Generated/Psy.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-4548
+Sources/VorbisDSP/Generated/Block.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-3457
+Sources/VorbisDSP/Generated/Codebook.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-1626
+Sources/VorbisDSP/Generated/Floor1.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-3455
+Sources/VorbisDSP/Watch32/WatchRes0.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-2408
+Sources/VorbisDSP/Watch32/WatchVorbisfile.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-6423
+Tools/Port/units.py
+  s_db808b8f21ac0b::t_97eb823e6a226c 7,14-15
+  s_db808b8f21ac0b::t_afe856f7726af2 1-6,8-13,16
+Sources/VorbisDSP/Watch32/WatchBitrate.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-911
+Sources/VorbisDSP/Watch32/WatchFloor0.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-573
+Native/Sources/Exports/WatchExports.swift
+  s_db808b8f21ac0b::t_fbadafe0ac007b 1-3,5-396
+  s_db808b8f21ac0b::t_35cb02e71001e6 4
+Sources/VorbisDSP/Generated/Info.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-2424
+Sources/Vorbis/Codec.swift
+  s_db808b8f21ac0b::t_98d876e8e1d8ef 59,61,63,154
+  s_db808b8f21ac0b::t_68b271c31e48f4 1-58,60,62,64-153,155-299
+Sources/VorbisDSP/Generated/Res0.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-2585
+Sources/VorbisDSP/Generated/Analysis.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-81
+Sources/Vorbis/VorbisFile.swift
+  s_db808b8f21ac0b::t_a66b213694ef7b 1-184
+Sources/VorbisDSP/Generated/Vorbisenc.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-3618
+Sources/VorbisDSP/Generated/Window.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-148
+Tests/Reference/controls.c
+  s_db808b8f21ac0b::t_c29150dc6890fe 1-6,8-23,25-56
+  s_db808b8f21ac0b::t_60d87a8f23b7fd 7,24
+Sources/VorbisDSP/Watch32/WatchAnalysis.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-80
+Tests/VorbisTests/CodecTests.swift
+  s_db808b8f21ac0b::t_60d87a8f23b7fd 46
+  s_db808b8f21ac0b::t_b07694453d1ccd 1-45,47-61
+Sources/VorbisDSP/Generated/Vorbisfile.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-6612
+Sources/VorbisDSP/Generated/Mapping0.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-1873
+Tools/Port/compile-watch.sh
+  s_db808b8f21ac0b::t_21658e0e5d6554 1-9,11-12
+  s_db808b8f21ac0b::t_2bb56d3333fbf5 10
+Sources/VorbisDSP/Generated/Smallft.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-4649
+Sources/VorbisDSP/Watch32/WatchMdct.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-1915
+Tests/Reference/callbacks.c
+  s_db808b8f21ac0b::t_51af576cbc6869 1-37
+Package.swift
+  s_db808b8f21ac0b::t_e80ea95e983817 1-8,10-20,22
+  s_db808b8f21ac0b::t_c47890a3bc3ce4 9,21
+Sources/VorbisDSP/Watch32/Host.swift
+  s_db808b8f21ac0b::t_fbadafe0ac007b 1-408
+.github/workflows/ci.yml
+  s_db808b8f21ac0b::t_84d1a9069d5535 1-32
+.gitignore
+  s_db808b8f21ac0b::t_e80ea95e983817 1-4
+Sources/VorbisDSP/Generated/Floor0.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-607
+LICENSE
+  s_db808b8f21ac0b::t_523f430043374f 1-28
+Tools/Port/emit.py
+  s_db808b8f21ac0b::t_f3c8470f309e07 14,81-82,88,100,107-108,172-179
+  s_db808b8f21ac0b::t_fbadafe0ac007b 16,19,23,27-28,35,40,44,46,59,128,133,140-141,157,194,197,206-211,214-215,229-236
+  s_db808b8f21ac0b::t_e80ea95e983817 1-13,15,17-18,20-22,24-26,29-34,36-39,41-43,45,47-58,60-62,64-73,75-80,83-87,89-98,101-106,109-113,115-127,129-132,134-137,139,142-156,158-162,165-166,171,180-188,191-193,195-196,201-205
+  s_db808b8f21ac0b::t_98d876e8e1d8ef 63,74,99,138,163-164,167-170,198
+  s_db808b8f21ac0b::t_afe856f7726af2 189-190,199-200,212-213
+  s_db808b8f21ac0b::t_78c5df5884f0df 114,216-228
+Tools/Port/structure.py
+  s_db808b8f21ac0b::t_f3c8470f309e07 1-121
+Sources/VorbisDSP/Generated/Lsp.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-818
+Sources/VorbisDSP/Generated/Synthesis.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-517
+Sources/VorbisDSP/Watch32/WatchSmallft.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-4202
+Sources/VorbisDSP/Watch32/WatchSharedbook.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-1636
+Sources/VorbisDSP/Generated/FunctionTable.swift
+  s_db808b8f21ac0b::t_e80ea95e983817 1-2,50
+  s_db808b8f21ac0b::t_38ff35b4b4dbf5 3-49
+Sources/VorbisDSP/Runtime.swift
+  s_db808b8f21ac0b::t_98d876e8e1d8ef 12,16,19,27,29,36,47,54,57,65,68,71,80,89,97,102,119-129
+  s_db808b8f21ac0b::t_20605f9d5ae696 1-11,13-15,17-18,20-26,28,30-35,37-46,48-53,55-56,58-64,66-67,69-70,72-79,81-88,90-96,98-101,103-118
+Sources/VorbisDSP/Watch32/WatchBlock.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-3247
+Sources/VorbisDSP/Generated/Lpc.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-375
+Sources/VorbisDSP/Generated/Sharedbook.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-1702
+Tests/Reference/COVERAGE.md
+  s_db808b8f21ac0b::t_84d1a9069d5535 1-51
+Sources/VorbisDSP/Watch32/WatchLsp.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-765
+Package.resolved
+  s_db808b8f21ac0b::t_e80ea95e983817 1-14
+Sources/VorbisDSP/Watch32/WatchEnvelope.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-1156
+Sources/VorbisDSP/Generated/Envelope.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-1207
+Sources/VorbisDSP/Watch32/WatchPsy.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-4137
+Sources/VorbisDSP/Watch32/WatchSynthesis.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-492
+Sources/VorbisDSP/Watch32/WatchCodebook.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-1542
+Sources/VorbisDSP/Watch32/WatchVorbisenc.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-3414
+Tests/VorbisTests/ReferenceTests.swift
+  s_db808b8f21ac0b::t_313a1a2948cf41 31,92,128-132,134-138
+  s_b28e058ce55712::t_5fff33b0adfe2e 1-30,32-91,93-127,133,139-172
+Sources/VorbisDSP/Watch32/WatchMapping0.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-1689
+Sources/VorbisDSP/Watch32/WatchLpc.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-350
+Tools/Port/extract.cpp
+  s_db808b8f21ac0b::t_2bb56d3333fbf5 54,92,135-136,154-155
+  s_db808b8f21ac0b::t_127998edbe37d5 134
+  s_db808b8f21ac0b::t_30854980b87156 1-53,55-91,93-133,137-140,148-153,156-173
+  s_db808b8f21ac0b::t_8e264831a1ab4f 141-147
+Tools/Port/watch.py
+  s_db808b8f21ac0b::t_fbadafe0ac007b 1-22,25-103
+  s_db808b8f21ac0b::t_afe856f7726af2 23
+  s_db808b8f21ac0b::t_97eb823e6a226c 24
+Tests/Reference/floor0.py
+  s_db808b8f21ac0b::t_b424c43ebd6a79 1-72
+Sources/VorbisDSP/Watch32/WatchWindow.swift
+  s_db808b8f21ac0b::t_97eb823e6a226c 1-128
+Sources/VorbisDSP/Generated/Bitrate.swift
+  s_db808b8f21ac0b::t_afe856f7726af2 1-927
+Native/Package.resolved
+  s_b28e058ce55712::t_b55c7fb3aa012a 1-14
+Native/Package.swift
+  s_db808b8f21ac0b::t_dd287be799178d 1-19
+Native/Sources/Exports/Exports.swift
+  s_db808b8f21ac0b::t_e04221fd725f20 1-396
+Native/Sources/VorbisC/Callbacks.c
+  s_db808b8f21ac0b::t_de9f9ec6043e43 1-30
+Native/Sources/VorbisNativeDSP
+  s_db808b8f21ac0b::t_937a8460ef5a65 1
+Sources/ExampleSupport/Examples.swift
+  s_14dd86d5dcda7d::t_9829dd7294ad68 1-209
+Sources/Vorbis/Vorbis.swift
+  s_db808b8f21ac0b::t_34aea51c8fc6a5 1-7
+Sources/VorbisDSP/OggAdapter.swift
+  s_db808b8f21ac0b::t_a0974de3e2c49d 1-167
+Sources/chaining_example/main.swift
+  s_db808b8f21ac0b::t_9a5f4276dfd93c 1-7
+Sources/decoder_example/main.swift
+  s_db808b8f21ac0b::t_358eec411cceec 1-7
+Sources/encoder_example/main.swift
+  s_db808b8f21ac0b::t_579b9360884e49 1-7
+Sources/seeking_example/main.swift
+  s_db808b8f21ac0b::t_449ea38216a916 1-7
+Sources/vorbisfile_example/main.swift
+  s_db808b8f21ac0b::t_f3d4a1d919d309 1-7
+Tests/Reference/fixture.c
+  s_b28e058ce55712::t_645e05671a3939 1-85
+Tests/Reference/symbols.py
+  s_db808b8f21ac0b::t_f38bc769e4d8f7 1-23
+Tests/Reference/verify.sh
+  s_db808b8f21ac0b::t_0c17b15ecf6572 1-28
+Tests/VorbisTests/Fixtures/floor0.f32
+  s_db808b8f21ac0b::t_f531378023f4aa 1
+Tests/VorbisTests/StreamingTests.swift
+  s_db808b8f21ac0b::t_38bafe5ef4709f 1-67
+Tests/VorbisTests/UpstreamTests.swift
+  s_db808b8f21ac0b::t_2aa2c0b7a9017e 1-128
+Tools/Port/regenerate.sh
+  s_db808b8f21ac0b::t_a716f39b4490c7 1-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ea9053b3512e694aaa02138f3dae625e205af53f",
+  "prompts": {},
+  "sessions": {
+    "s_14dd86d5dcda7d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239cd-64f4-7a41-9028-2286ec877dcb",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_b28e058ce55712": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23929-7940-7fa2-a8ea-18d43b42520f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_db808b8f21ac0b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239a1-13e7-74c3-b664-e9dfe40804c0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
