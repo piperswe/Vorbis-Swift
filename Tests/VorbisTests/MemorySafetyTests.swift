@@ -103,6 +103,24 @@ final class MemorySafetyTests: XCTestCase {
         }
     }
 
+    func testSynthesisOverlapPreservesAliasingAndAdjacentSamples() throws {
+        let kernel = Kernel()
+        let block = try kernel.allocate(40)
+        let samples: [Float] = [1, -2, 3, 4, -5, 6, -7, 8, 9, 10]
+        let weights: [Float] = [0.25, 0.5, 0.75, 1]
+        for (previous, current) in [(0, 4), (1, 5), (2, 0), (6, 2)] {
+            try kernel.writeFloats(samples, at: block)
+            try kernel.applySynthesisOverlap(previous: block + Int64(previous * 4),
+                                             current: block + Int64(current * 4), weights: weights)
+            var expected = samples
+            for i in weights.indices {
+                expected[previous + i] = samples[previous + i] * weights[3 - i] + samples[current + i] * weights[i]
+            }
+            XCTAssertEqual(try kernel.floats(at: block, count: samples.count).map(\.bitPattern),
+                           expected.map(\.bitPattern))
+        }
+    }
+
     func testInvalidSourceReadLeavesOwnershipWithCaller() {
         for mode in InvalidSource.Mode.allCases {
             let source = InvalidSource(mode: mode)

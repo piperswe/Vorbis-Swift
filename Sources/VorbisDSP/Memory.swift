@@ -163,6 +163,26 @@ private struct RegionStorage: Sendable {
         }
     }
 
+    // The source and destination ranges must be disjoint and word aligned.
+    mutating func overlapFloats(at destination: Int, from source: Int, weights: [Float]) {
+        let first = destination >> 3
+        let second = source >> 3
+        let count = weights.count >> 1
+        for i in 0..<count {
+            let earlier = words[first + i]
+            let later = words[second + i]
+            let earlierPair = SIMD2(Float(bitPattern: UInt32(truncatingIfNeeded: earlier)),
+                                    Float(bitPattern: UInt32(earlier >> 32)))
+            let laterPair = SIMD2(Float(bitPattern: UInt32(truncatingIfNeeded: later)),
+                                  Float(bitPattern: UInt32(later >> 32)))
+            let low = i * 2
+            let high = weights.count - 1 - low
+            let result = earlierPair * SIMD2(weights[high], weights[high - 1])
+                         + laterPair * SIMD2(weights[low], weights[low + 1])
+            words[first + i] = UInt64(result[0].bitPattern) | (UInt64(result[1].bitPattern) << 32)
+        }
+    }
+
     func readFloats(at start: Int, count: Int) -> [Float] {
         guard start & 3 == 0 else {
             return (0..<count).map { Float(codecBits: read(at: start + $0 * 4, width: 4)) }
@@ -241,6 +261,7 @@ private struct MemoryRegion {
     var floorEncoders: [Int64: FloorEncodingPlan] = [:]
     var floorDecoders: [Int64: FloorDecodingPlan] = [:]
     var floorGains: [Float]?
+    var synthesisWindows: [Int64: [Float]] = [:]
     var fftPlans: [Int: ForwardFFT] = [:]
     var mdctPlans: [Int: MDCTPlan] = [:]
     var bitReaders: [Int64: OggReadState] = [:]
@@ -474,6 +495,25 @@ private struct MemoryRegion {
         }
         let start = try position(address, count: byteCount)
         return (0..<count).map { Int64(bitPattern: arena.read(at: start + 8 * $0, width: 8)) }
+    }
+
+    func applySynthesisOverlap(previous: Int64, current: Int64, weights: [Float]) throws {
+        guard !weights.isEmpty else { return }
+        if weights.count.isMultiple(of: 2), previous >> 32 != 1, current >> 32 != 1 {
+            let count = weights.count * 4
+            let destination = try position(previous, count: count)
+            let source = try position(current, count: count)
+            if (destination | source).isMultiple(of: 8), abs(destination - source) >= count {
+                arena.overlapFloats(at: destination, from: source, weights: weights)
+                return
+            }
+        }
+        var samples = try floats(at: previous, count: weights.count)
+        let next = try floats(at: current, count: weights.count)
+        for i in weights.indices {
+            samples[i] = samples[i] * weights[weights.count - 1 - i] + next[i] * weights[i]
+        }
+        try writeFloats(samples, at: previous)
     }
 
     public func writeFloats(_ samples: [Float], at address: Int64) throws {

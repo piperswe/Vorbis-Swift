@@ -17,7 +17,13 @@ extension Kernel {
         let size = Int(longWindow ? largeSize : smallSize)
         let windowIndex = try load(backend + (longWindow ? 12 : 8), Int32.self)
         let window = try port__vorbis_window_get(windowIndex &- halfRate)
-        let weights = try floats(at: window, count: size)
+        let weights: [Float]
+        if let cached = synthesisWindows[window], cached.count == size {
+            weights = cached
+        } else {
+            weights = try floats(at: window, count: size)
+            synthesisWindows[window] = weights
+        }
 
         let sizeDifference = (Int64(largeSize) - Int64(smallSize)) / 2
         let previousShift = previousLong && !currentLong ? sizeDifference : 0
@@ -33,12 +39,7 @@ extension Kernel {
             let input = try load(inputPlanes + planeOffset, Int64.self)
             let previous = try displaced(output, previousStart)
             let current = try displaced(input, currentStart)
-            var samples = try floats(at: previous, count: size)
-            let next = try floats(at: current, count: size)
-            for i in 0..<size {
-                samples[i] = samples[i] * weights[size - 1 - i] + next[i] * weights[i]
-            }
-            try writeFloats(samples, at: previous)
+            try applySynthesisOverlap(previous: previous, current: current, weights: weights)
             if currentShift > 0 {
                 let offset = Int64(size) * 4
                 try copy(to: displaced(previous, offset), from: displaced(current, offset), count: Int(currentShift) * 4)
