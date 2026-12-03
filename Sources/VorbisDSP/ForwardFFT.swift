@@ -126,7 +126,7 @@ struct ForwardFFT {
 }
 
 extension Kernel {
-    func forwardFFT(_ setup: Int64, _ data: Int64) throws {
+    func fftPlan(_ setup: Int64) throws -> ForwardFFT {
         let size = Int(try load(setup, Int32.self))
         guard (64...8192).contains(size), size.nonzeroBitCount == 1 else {
             throw KernelFault.invalidReferenceState
@@ -140,6 +140,6 @@ extension Kernel {
             plan = ForwardFFT(size: size, trig: trig)
             fftPlans[size] = plan
         }
-        try writeFloats(plan.transform(floats(at: data, count: size)), at: data)
+        return plan
     }
 }

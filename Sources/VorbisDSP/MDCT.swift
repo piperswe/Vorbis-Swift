@@ -280,7 +280,7 @@ struct MDCTPlan {
 }
 
 extension Kernel {
-    private func mdctPlan(_ setup: Int64) throws -> MDCTPlan {
+    func mdctPlan(_ setup: Int64) throws -> MDCTPlan {
         let size = Int(try load(setup, Int32.self))
         guard (64...8192).contains(size), size.nonzeroBitCount == 1 else {
             throw KernelFault.invalidReferenceState

@@ -98,7 +98,11 @@ def emit(name, f):
                 if isinstance(token,str) and token.startswith('%') and token[1:] in origins:
                     used.add(token[1:])
                     if origins[token[1:]][0] != b or i['op']=='phi': shared.add(token[1:])
+    spectrum_locals = {'add97', 'conv43', 'global_ampmax_1', 'inc', 'inc160',
+                       'j_0', 'j_1', 'scale', 'temp', 'value225', 'value88'}
     for n in sorted(shared):
+        if name == 'mapping0_forward' and ident(n) in spectrum_locals:
+            continue
         if name == 'mapping0_inverse' and n == 'sub':
             continue
         t=origins[n][1]
@@ -111,8 +115,21 @@ def emit(name, f):
     if many: lines += ['    var block = 0', '    while true {','        switch block {']
     indent = '            ' if many else '    '
     for b,instrs in blocks.items():
+        if name == 'mapping0_forward' and b in ('for.cond65', 'for.body68', 'if.then',
+                'for.inc', 'for.end', 'if.then102', 'if.end105', 'if.then110',
+                'for.inc114', 'for.cond146', 'for.body150'):
+            continue
         if many: lines.append('        case '+str(ids[b])+': // '+b)
         start = len(lines)
+        if name == 'mapping0_forward' and b == 'for.body':
+            lines += [
+                indent + 'let peak = try analyzeChannel(v_vb, v_value12, v_value8, v_value16, v_i_0, v_call10, v_call, v_value44)',
+                indent + 'if peak > v_global_ampmax_0 { v_global_ampmax_0 = peak }',
+                indent + 'v_i_0 &+= 1',
+                indent + 'block = ' + str(ids['for.cond']),
+                indent + 'continue',
+            ]
+            continue
         if name == 'mapping0_inverse' and b == 'for.end117':
             lines += [
                 indent + 'try undoCoupling(v_vb, v_l, v_conv3, v_value5)',
@@ -137,6 +154,10 @@ def emit(name, f):
             ]
             continue
         def jump(dest):
+            if name == 'mapping0_forward' and b == 'for.body128':
+                return ['try logMDCT(v_value253, v_add_ptr139, v_value16)',
+                        'block = ' + str(ids['for.end161']),
+                        'continue']
             dest=dest.removeprefix('%')
             assigns=[]
             for p in phis.get(dest,[]):
@@ -176,6 +197,8 @@ def emit(name, f):
             if op=='store':
                 put('try store('+args[1]+', '+types[x]+'('+args[0]+'))'); continue
             if op=='alloca':
+                if name == 'mapping0_forward' and i['id'] in ('scale', 'temp'):
+                    continue
                 put(('' if i['id'] in shared else 'let ')+var(i['id'])+' = try allocate(scaled(Int64('+args[0]+'), '+str(i['size'])+'))')
                 put('stack.append('+var(i['id'])+')')
                 continue
@@ -199,7 +222,6 @@ def emit(name, f):
                         'floor1_fit': 'fitFloor',
                         'mdct_forward': 'mdctForward',
                         'mdct_backward': 'mdctBackward',
-                        'drft_forward': 'forwardFFT',
                         'bark_noise_hybridmp': 'barkNoiseMask',
                         '_vp_tonemask': 'toneMask',
                         '_vp_offset_and_mix': 'mixNoiseAndTone',
@@ -253,7 +275,7 @@ def emit(name, f):
             else: put(('' if i['id'] in shared else 'let ')+var(i['id'])+('' if i['id'] in shared else ': '+types[t])+' = '+e)
         if b not in bodies:
             bodies[b] = [line[len(indent):] for line in lines[start:]]
-    if many and name not in ('vorbis_synthesis_blockin', 'mapping0_inverse', 'ov_read_filter'):
+    if many and name not in ('vorbis_synthesis_blockin', 'mapping0_forward', 'mapping0_inverse', 'ov_read_filter'):
         try:
             flow = structured(blocks, bodies, lambda b,t: edges[b,t], value)
             return preamble + flow + ['}']
