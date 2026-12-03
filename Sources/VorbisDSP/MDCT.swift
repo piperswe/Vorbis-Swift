@@ -181,7 +181,7 @@ struct MDCTPlan {
         }
     }
 
-    func inverse(_ input: [Float]) -> [Float] {
+    func inverseWork(_ input: [Float]) -> [Float] {
         let half = size / 2
         let quarter = size / 4
         let threeQuarters = half + quarter
@@ -206,14 +206,25 @@ struct MDCTPlan {
 
         butterflies(&output)
         reverseBits(&output)
+        return output
+    }
 
+    @inline(__always)
+    func inverseRotation(_ a: Float, _ b: Float, at index: Int) -> (first: Float, second: Float) {
+        let offset = size / 2 + 2 * index
+        let cosine = trig[offset]
+        let sine = trig[offset + 1]
+        return (a * sine - b * cosine, -(a * cosine + b * sine))
+    }
+
+    func inverse(_ input: [Float]) -> [Float] {
+        let quarter = size / 4
+        let threeQuarters = 3 * quarter
+        var output = inverseWork(input)
         for i in 0..<quarter {
-            let a = output[2 * i]
-            let b = output[2 * i + 1]
-            let cosine = trig[half + 2 * i]
-            let sine = trig[half + 2 * i + 1]
-            output[threeQuarters - 1 - i] = a * sine - b * cosine
-            output[threeQuarters + i] = -(a * cosine + b * sine)
+            let rotation = inverseRotation(output[2 * i], output[2 * i + 1], at: i)
+            output[threeQuarters - 1 - i] = rotation.first
+            output[threeQuarters + i] = rotation.second
         }
         for i in 0..<quarter {
             let sample = output[threeQuarters - 1 - i]
@@ -309,6 +320,6 @@ extension Kernel {
     func mdctBackward(_ setup: Int64, _ input: Int64, _ output: Int64) throws {
         let plan = try mdctPlan(setup)
         let samples = try floats(at: input, count: plan.size / 2)
-        try writeFloats(plan.inverse(samples), at: output)
+        try writeInverseMDCT(samples, plan: plan, at: output)
     }
 }

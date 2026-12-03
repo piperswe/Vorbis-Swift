@@ -242,6 +242,22 @@ private struct RegionStorage: Sendable {
         }
     }
 
+    mutating func writeInverseMDCT(_ work: [Float], plan: MDCTPlan, at start: Int) {
+        let base = start >> 3
+        let quarterWords = plan.size / 8
+        for pair in 0..<quarterWords {
+            let index = 2 * pair
+            let a = plan.inverseRotation(work[4 * pair], work[4 * pair + 1], at: index)
+            let b = plan.inverseRotation(work[4 * pair + 2], work[4 * pair + 3], at: index + 1)
+            let mirror = quarterWords - 1 - pair
+            // The inverse MDCT produces two mirrored pairs of quarters.
+            words[base + mirror] = UInt64(b.first.bitPattern) | UInt64(a.first.bitPattern) << 32
+            words[base + quarterWords + pair] = UInt64((-a.first).bitPattern) | UInt64((-b.first).bitPattern) << 32
+            words[base + 2 * quarterWords + mirror] = UInt64(b.second.bitPattern) | UInt64(a.second.bitPattern) << 32
+            words[base + 3 * quarterWords + pair] = UInt64(a.second.bitPattern) | UInt64(b.second.bitPattern) << 32
+        }
+    }
+
     @inline(__always)
     func read32s<T>(at start: Int, count: Int, _ value: (UInt32) -> T) -> [T] {
         guard start & 3 == 0 else {
@@ -589,6 +605,15 @@ private struct MemoryRegion {
         arena.packStereoPCM16(left: first, right: second, frames: frames, destination: destination,
                              bias: signed ? 0 : 32768)
         return true
+    }
+
+    func writeInverseMDCT(_ samples: [Float], plan: MDCTPlan, at address: Int64) throws {
+        let start = try position(address, count: plan.size * 4)
+        if start & 7 == 0 {
+            arena.writeInverseMDCT(plan.inverseWork(samples), plan: plan, at: start)
+        } else {
+            try writeFloats(plan.inverse(samples), at: address)
+        }
     }
 
     public func writeFloats(_ samples: [Float], at address: Int64) throws {

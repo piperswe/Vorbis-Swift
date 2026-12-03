@@ -5,6 +5,31 @@ import Vorbis
 @_spi(Port) @testable import VorbisDSP
 
 final class MemorySafetyTests: XCTestCase {
+    func testPackedInverseMDCTPreservesSampleBitsAndAdjacentBytes() throws {
+        let kernel = Kernel()
+        for size in [64, 1024, 8192] {
+            let lookup = try kernel.allocate(32)
+            try kernel.port_mdct_init(lookup, Int32(size))
+            let plan = try kernel.mdctPlan(lookup)
+            let count = size * 4
+            let output = try kernel.allocate(Int64(count + 16))
+            let sentinel = [UInt8](repeating: 0xa9, count: count + 16)
+            let spectrum = (0..<(size / 2)).map { Float(($0 % 101) - 50) / 32 }
+            for samples in [spectrum, [Float](repeating: 0, count: size / 2)] {
+                let expected = plan.inverse(samples).map(\.bitPattern)
+                for offset in [0, 3, 8] {
+                    try kernel.write(sentinel, at: output)
+                    let address = output + Int64(offset)
+                    try kernel.writeInverseMDCT(samples, plan: plan, at: address)
+                    XCTAssertEqual(try kernel.floats(at: address, count: size).map(\.bitPattern), expected)
+                    XCTAssertEqual(try kernel.bytes(at: output, count: offset), Array(sentinel.prefix(offset)))
+                    XCTAssertEqual(try kernel.bytes(at: address + Int64(count), count: 16 - offset),
+                                   Array(sentinel.suffix(16 - offset)))
+                }
+            }
+        }
+    }
+
     func testPackedIntegersPreserveSliceOffsetsAndAdjacentBytes() throws {
         let kernel = Kernel()
         let buffer = try kernel.allocate(32)

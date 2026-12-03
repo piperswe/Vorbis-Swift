@@ -83,7 +83,7 @@ extension Kernel {
             } else {
                 input = [Float](repeating: 0, count: frames)
             }
-            try writeFloats(mdct.inverse(input), at: outputs[channel])
+            try writeInverseMDCT(input, plan: mdct, at: outputs[channel])
         }
         return true
     }
