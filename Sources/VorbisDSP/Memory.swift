@@ -265,16 +265,15 @@ private struct RegionStorage: Sendable {
         let base = start >> 3
         let quarterWords = plan.size / 8
         for pair in 0..<quarterWords {
-            let index = 2 * pair
-            let values = work[pair]
-            let a = plan.inverseRotation(values.lowHalf, at: index)
-            let b = plan.inverseRotation(values.highHalf, at: index + 1)
+            let rotated = plan.rotateOutput(work[pair], at: pair)
+            let first = SIMD2(rotated[1], rotated[3])
+            let second = -SIMD2(rotated[0], rotated[2])
             let mirror = quarterWords - 1 - pair
             // The inverse MDCT produces two mirrored pairs of quarters.
-            words[base + mirror] = UInt64(b.first.bitPattern) | UInt64(a.first.bitPattern) << 32
-            words[base + quarterWords + pair] = UInt64((-a.first).bitPattern) | UInt64((-b.first).bitPattern) << 32
-            words[base + 2 * quarterWords + mirror] = UInt64(b.second.bitPattern) | UInt64(a.second.bitPattern) << 32
-            words[base + 3 * quarterWords + pair] = UInt64(a.second.bitPattern) | UInt64(b.second.bitPattern) << 32
+            words[base + mirror] = UInt64(first[1].bitPattern) | UInt64(first[0].bitPattern) << 32
+            words[base + quarterWords + pair] = UInt64((-first[0]).bitPattern) | UInt64((-first[1]).bitPattern) << 32
+            words[base + 2 * quarterWords + mirror] = UInt64(second[1].bitPattern) | UInt64(second[0].bitPattern) << 32
+            words[base + 3 * quarterWords + pair] = UInt64(second[0].bitPattern) | UInt64(second[1].bitPattern) << 32
         }
     }
 

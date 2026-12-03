@@ -5,6 +5,7 @@ struct MDCTPlan {
     let trig: [Float]
     let bitReversal: [Int]
     let scale: Float
+    private let outputRotations: [(real: SIMD4<Float>, imaginary: SIMD4<Float>)]
     private let stageRotations: [[(sineCosine: SIMD4<Float>, cosineMinusSine: SIMD4<Float>)]]
 
     init(size: Int, trig: [Float], bitReversal: [Int], scale: Float) {
@@ -12,6 +13,12 @@ struct MDCTPlan {
         self.trig = trig
         self.bitReversal = bitReversal
         self.scale = scale
+        outputRotations = (0..<(size / 8)).map { index in
+            let offset = size / 2 + 4 * index
+            let c0 = trig[offset], s0 = trig[offset + 1]
+            let c1 = trig[offset + 2], s1 = trig[offset + 3]
+            return (SIMD4(c0, s0, c1, s1), SIMD4(s0, -c0, s1, -c1))
+        }
         stageRotations = (0..<(size.trailingZeroBitCount - 6)).map { stage in
             let step = 4 << stage
             return (0..<((size / 16) >> stage)).map { index in
@@ -264,11 +271,11 @@ struct MDCTPlan {
     }
 
     @inline(__always)
-    func inverseRotation(_ pair: SIMD2<Float>, at index: Int) -> (first: Float, second: Float) {
-        let offset = size / 2 + 2 * index
-        let cosine = trig[offset]
-        let sine = trig[offset + 1]
-        return (pair[0] * sine - pair[1] * cosine, -(pair[0] * cosine + pair[1] * sine))
+    func rotateOutput(_ pairs: SIMD4<Float>, at index: Int) -> SIMD4<Float> {
+        let rotation = outputRotations[index]
+        let real = SIMD4(pairs[0], pairs[0], pairs[2], pairs[2])
+        let imaginary = SIMD4(pairs[1], pairs[1], pairs[3], pairs[3])
+        return rotation.real * real + rotation.imaginary * imaginary
     }
 
     func inverse(_ input: [Float]) -> [Float] {
@@ -276,12 +283,17 @@ struct MDCTPlan {
         let threeQuarters = 3 * quarter
         let work = inverseWork(input)
         var output = [Float](repeating: 0, count: size)
-        for index in 0..<quarter {
-            let rotated = inverseRotation(pair(work, at: 2 * index), at: index)
-            output[quarter - 1 - index] = rotated.first
-            output[quarter + index] = -rotated.first
-            output[threeQuarters - 1 - index] = rotated.second
-            output[threeQuarters + index] = rotated.second
+        for index in 0..<(quarter / 2) {
+            let rotated = rotateOutput(work[index], at: index)
+            let first = 2 * index
+            output[quarter - 1 - first] = rotated[1]
+            output[quarter - 2 - first] = rotated[3]
+            output[quarter + first] = -rotated[1]
+            output[quarter + first + 1] = -rotated[3]
+            output[threeQuarters - 1 - first] = -rotated[0]
+            output[threeQuarters - 2 - first] = -rotated[2]
+            output[threeQuarters + first] = -rotated[0]
+            output[threeQuarters + first + 1] = -rotated[2]
         }
         return output
     }
@@ -333,12 +345,13 @@ struct MDCTPlan {
         reverseBits(&work)
 
         var output = [Float](repeating: 0, count: half)
-        for i in 0..<quarter {
-            let pair = pair(work, at: 2 * i)
-            let cosine = trig[half + 2 * i]
-            let sine = trig[half + 2 * i + 1]
-            output[i] = (pair[0] * cosine + pair[1] * sine) * scale
-            output[half - 1 - i] = (pair[0] * sine - pair[1] * cosine) * scale
+        for index in 0..<(quarter / 2) {
+            let rotated = rotateOutput(work[index], at: index) * scale
+            let first = 2 * index
+            output[first] = rotated[0]
+            output[first + 1] = rotated[2]
+            output[half - 1 - first] = rotated[1]
+            output[half - 2 - first] = rotated[3]
         }
         return output
     }
