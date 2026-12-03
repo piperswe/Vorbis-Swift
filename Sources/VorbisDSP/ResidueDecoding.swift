@@ -1,6 +1,6 @@
 // Adapted from Xiph.Org libvorbis 1.3.7 lib/codebook.c and lib/res0.c. See LICENSE.
 
-private struct ResidueCodebook {
+struct ResidueCodebook {
     let dimensions: Int
     let entries: Int
     let prefixLength: Int
@@ -226,6 +226,13 @@ struct Residue2Plan {
 }
 
 extension Kernel {
+    func planInterleavedResidue(_ lookup: Int64) -> Residue2Plan? {
+        if let cached = residue2Plans[lookup] { return cached }
+        guard let plan = try? Residue2Plan(kernel: self, address: lookup) else { return nil }
+        residue2Plans[lookup] = plan
+        return plan
+    }
+
     func inverseInterleavedResidue(_ block: Int64, _ lookup: Int64, _ planes: Int64,
                                    _ nonzero: Int64, _ channels: Int32) throws -> Int32 {
         let pcmEnd = Int(try load(block + 72, Int32.self))
@@ -237,15 +244,8 @@ extension Kernel {
         let planeCount = Int(channels)
         let active = try int32s(at: nonzero, count: planeCount)
         guard active.contains(where: { $0 != 0 }) else { return 0 }
-        let plan: Residue2Plan
-        if let cached = residue2Plans[lookup] {
-            plan = cached
-        } else {
-            guard let parsed = try? Residue2Plan(kernel: self, address: lookup) else {
-                return try port_res2_inverse(block, lookup, planes, nonzero, channels)
-            }
-            residue2Plans[lookup] = parsed
-            plan = parsed
+        guard let plan = planInterleavedResidue(lookup) else {
+            return try port_res2_inverse(block, lookup, planes, nonzero, channels)
         }
 
         let frames = pcmEnd / 2

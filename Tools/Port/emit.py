@@ -74,6 +74,8 @@ def emit(name, f):
         lines.append('    toneMaskPlans.removeValue(forKey: v_p)')
     if name == 'vorbis_book_clear':
         lines.append('    residueEncodingBooks.removeValue(forKey: v_b)')
+    if name == 'floor1_free_look':
+        lines.extend(('    floorEncoders.removeValue(forKey: v_i)', '    floorDecoders.removeValue(forKey: v_i)'))
     if name == 'res0_free_look':
         lines.append('    residue2Plans.removeValue(forKey: v_i)')
     blocks = dict(f['blocks'])
@@ -220,6 +222,7 @@ def emit(name, f):
                     callee = {
                         '_vp_couple_quantize_normalize': 'coupleQuantized',
                         'floor1_fit': 'fitFloor',
+                        'floor1_encode': 'encodeFloorPacket',
                         '_2class': 'classifyInterleavedResidue',
                         'mdct_forward': 'mdctForward',
                         'mdct_backward': 'mdctBackward',
@@ -274,6 +277,10 @@ def emit(name, f):
                 elif op=='load': put('_ = '+e)
                 else: put('let _: '+types[t]+' = '+e)
             else: put(('' if i['id'] in shared else 'let ')+var(i['id'])+('' if i['id'] in shared else ': '+types[t])+' = '+e)
+            if name == 'mapping0_inverse' and b == 'entry' and i['id'] == 'conv3':
+                put('if try synthesizeSingleSubmap(v_vb, v_l, v_conv3, v_value5, v_value7, v_value9) {')
+                put('    return 0')
+                put('}')
         if b not in bodies:
             bodies[b] = [line[len(indent):] for line in lines[start:]]
     if many and name not in ('vorbis_synthesis_blockin', 'mapping0_forward', 'mapping0_inverse', 'ov_read_filter'):
@@ -335,6 +342,8 @@ for sig in indirect:
         if swift_signature([t for _,t in f['args']], f['result']) == sig:
             callee = {
                 'res2_inverse': 'inverseInterleavedResidue',
+                'floor1_inverse1': 'decodeFloorPacket',
+                'floor1_inverse2': 'applyDecodedFloor',
                 '_encodepart': 'encodeResiduePartition',
             }.get(name, fn(name))
             dispatch.append(f'        case {identifier}: return try {callee}({actual})')

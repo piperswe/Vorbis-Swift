@@ -478,7 +478,7 @@ extension Kernel {
                 let v_idxprom310: Int64 = Int64(truncatingIfNeeded: v_k_2)
                 let v_arrayidx311: Int64 = try displaced(v_value527, addOffset(0, scaled(Int64(v_idxprom310), 8)))
                 let v_value530: Int64 = try load(v_arrayidx311, Int64.self)
-                let v_call312: Int32 = try port_floor1_encode(v_value479, v_vb, v_value524, v_value530, v_value515)
+                let v_call312: Int32 = try encodeFloorPacket(v_value479, v_vb, v_value524, v_value530, v_value515)
                 let v_idxprom313: Int64 = Int64(truncatingIfNeeded: v_i_2)
                 let v_arrayidx314: Int64 = try displaced(v_value21, addOffset(0, scaled(Int64(v_idxprom313), 4)))
                 try store(v_arrayidx314, Int32(v_call312))
@@ -734,6 +734,9 @@ extension Kernel {
                 let v_pcmend: Int64 = try displaced(v_vb, 72)
                 try store(v_pcmend, Int32(v_conv))
                 v_conv3 = Int64(truncatingIfNeeded: v_conv)
+                if try synthesizeSingleSubmap(v_vb, v_l, v_conv3, v_value5, v_value7, v_value9) {
+                    return 0
+                }
                 let v_channels: Int64 = try displaced(v_value5, 4)
                 let v_value20: Int32 = try load(v_channels, Int32.self)
                 let v_conv4: Int64 = Int64(truncatingIfNeeded: v_value20)

@@ -1713,6 +1713,8 @@ extension Kernel {
     }
 
     func port_floor1_free_look(_ v_i: Int64) throws -> Void {
+        floorEncoders.removeValue(forKey: v_i)
+        floorDecoders.removeValue(forKey: v_i)
         let v_tobool: Bool = v_i != 0
         if v_tobool {
             try port_llvm_memset_p0_i64(v_i, 0, 1328, false)

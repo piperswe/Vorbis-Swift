@@ -237,6 +237,8 @@ private struct MemoryRegion {
     var residueEncodingBooks: [Int64: ResidueEncodingBook] = [:]
     var residue2Plans: [Int64: Residue2Plan] = [:]
     var toneMaskPlans: [Int64: ToneMaskPlan] = [:]
+    var floorEncoders: [Int64: FloorEncodingPlan] = [:]
+    var floorDecoders: [Int64: FloorDecodingPlan] = [:]
     var floorGains: [Float]?
     var fftPlans: [Int: ForwardFFT] = [:]
     var mdctPlans: [Int: MDCTPlan] = [:]
