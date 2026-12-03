@@ -94,6 +94,45 @@ final class MemorySafetyTests: XCTestCase {
         }
     }
 
+    func testEnvelopeBandUpdatePreservesRingOrderAndAdjacentBytes() throws {
+        let kernel = Kernel()
+        let region = try kernel.allocate(80)
+        let sentinel = [UInt8](repeating: 0xa9, count: 80)
+        var original = (0..<17).map { Float(($0 * 17) % 31 - 15) / 16 }
+        original[0] = .nan
+        original[2] = -0.0
+        for offset in [0, 3, 4] {
+            let filter = region + Int64(offset)
+            for cursor in [0, 1, 16] {
+                for stretch in [2, 12] {
+                    try kernel.write(sentinel, at: region)
+                    try kernel.writeFloats(original, at: filter)
+                    try kernel.store(filter + 68, Int32(cursor))
+                    let previous = (cursor + 16) % 17
+                    var index = previous
+                    var minimum: Float = 99999
+                    var maximum: Float = -99999
+                    for _ in 0..<stretch {
+                        index = (index + 16) % 17
+                        if maximum < original[index] { maximum = original[index] }
+                        if minimum > original[index] { minimum = original[index] }
+                    }
+                    let actual = try kernel.updateEnvelopeBand(filter, amplitude: -0.0, stretch: stretch)
+                    var expected = original
+                    expected[cursor] = -0.0
+                    XCTAssertEqual(actual.previous.bitPattern, original[previous].bitPattern)
+                    XCTAssertEqual(actual.minimum.bitPattern, minimum.bitPattern)
+                    XCTAssertEqual(actual.maximum.bitPattern, maximum.bitPattern)
+                    XCTAssertEqual(try kernel.floats(at: filter, count: 17).map(\.bitPattern), expected.map(\.bitPattern))
+                    XCTAssertEqual(try kernel.load(filter + 68, Int32.self), Int32((cursor + 1) % 17))
+                    XCTAssertEqual(try kernel.bytes(at: region, count: offset), Array(sentinel.prefix(offset)))
+                    XCTAssertEqual(try kernel.bytes(at: filter + 72, count: 8 - offset),
+                                   Array(sentinel.suffix(8 - offset)))
+                }
+            }
+        }
+    }
+
     func testLinearPredictionPreservesAliasedCoefficientWrites() throws {
         let kernel = Kernel()
         let coefficientsAndOutput = try kernel.allocate(12)

@@ -103,27 +103,11 @@ extension Kernel {
             amplitude *= model.scale
 
             let filter = filters + Int64(band) * 144
-            let ringSize = 17
-            let history = try floats(at: filter, count: ringSize)
-            let current = Int(try load(filter + 68, Int32.self))
-            guard history.indices.contains(current) else { throw KernelFault.invalidReferenceState }
-            var index = current == 0 ? ringSize - 1 : current - 1
-            let previous = history[index]
-            let postMaximum = amplitude < previous ? previous : amplitude
-            let postMinimum = amplitude > previous ? previous : amplitude
-            var preMaximum: Float = -99999
-            var preMinimum: Float = 99999
-            for _ in 0..<stretch {
-                index = index == 0 ? ringSize - 1 : index - 1
-                let value = history[index]
-                if preMaximum < value { preMaximum = value }
-                if preMinimum > value { preMinimum = value }
-            }
-            try store(filter + Int64(current) * 4, amplitude)
-            try store(filter + 68, Int32(current == ringSize - 1 ? 0 : current + 1))
-
-            if postMaximum - preMaximum > model.preEcho + penalty { result |= 5 }
-            if postMinimum - preMinimum < model.postEcho - penalty { result |= 2 }
+            let history = try updateEnvelopeBand(filter, amplitude: amplitude, stretch: stretch)
+            let postMaximum = amplitude < history.previous ? history.previous : amplitude
+            let postMinimum = amplitude > history.previous ? history.previous : amplitude
+            if postMaximum - history.maximum > model.preEcho + penalty { result |= 5 }
+            if postMinimum - history.minimum < model.postEcho - penalty { result |= 2 }
         }
         return result
     }

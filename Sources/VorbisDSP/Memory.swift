@@ -163,6 +163,27 @@ private struct RegionStorage: Sendable {
         }
     }
 
+    mutating func updateEnvelopeBand(at start: Int, amplitude: Float, stretch: Int)
+        throws -> (previous: Float, minimum: Float, maximum: Float) {
+        let ringSize = 17
+        let cursor = start + ringSize * 4
+        let current = Int(Int32(bitPattern: UInt32(truncatingIfNeeded: read(at: cursor, width: 4))))
+        guard (0..<ringSize).contains(current) else { throw KernelFault.invalidReferenceState }
+        var index = current == 0 ? ringSize - 1 : current - 1
+        let previous = Float(bitPattern: UInt32(truncatingIfNeeded: read(at: start + index * 4, width: 4)))
+        var minimum: Float = 99999
+        var maximum: Float = -99999
+        for _ in 0..<stretch {
+            index = index == 0 ? ringSize - 1 : index - 1
+            let value = Float(bitPattern: UInt32(truncatingIfNeeded: read(at: start + index * 4, width: 4)))
+            if maximum < value { maximum = value }
+            if minimum > value { minimum = value }
+        }
+        write(UInt64(amplitude.bitPattern), at: start + current * 4, width: 4)
+        write(UInt64(current == ringSize - 1 ? 0 : current + 1), at: cursor, width: 4)
+        return (previous, minimum, maximum)
+    }
+
     // The source and destination ranges must be disjoint and word aligned.
     mutating func overlapFloats(at destination: Int, from source: Int, weights: [Float]) {
         let first = destination >> 3
@@ -594,6 +615,12 @@ private struct MemoryRegion {
         }
         let start = try position(address, count: byteCount)
         return (0..<count).map { Int64(bitPattern: arena.read(at: start + 8 * $0, width: 8)) }
+    }
+
+    func updateEnvelopeBand(_ filter: Int64, amplitude: Float, stretch: Int)
+        throws -> (previous: Float, minimum: Float, maximum: Float) {
+        let start = try position(filter, count: 72)
+        return try arena.updateEnvelopeBand(at: start, amplitude: amplitude, stretch: stretch)
     }
 
     func applySynthesisOverlap(previous: Int64, current: Int64, weights: [Float]) throws {
