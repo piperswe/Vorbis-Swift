@@ -1,0 +1,32 @@
+name: Vorbis
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  swift:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.1"
+      - run: swift test -j 4
+      - run: swift test -c release -j 4
+      - run: Tests/Reference/consumers.sh
+  reference:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: Tests/Reference/verify.sh
+  apple:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: Tests/Reference/simulators.sh
+      - working-directory: Native
+        run: xcodebuild -quiet -configuration Release -destination 'generic/platform=watchOS' ARCHS=arm64_32 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO -scheme VorbisNative build
