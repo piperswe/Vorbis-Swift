@@ -1,7 +1,7 @@
 import Ogg
 
 struct OggReadState {
-    var reader: OggBitReader
+    var reader: PacketBitReader
 }
 
 final class OggWriteState {
@@ -48,7 +48,7 @@ extension Kernel {
     func port_oggpack_reset(_ p: Int64) throws { try port_oggpack_writetrunc(p, 0) }
 
     func port_oggpack_readinit(_ p: Int64, _ bytes: Int64, _ count: Int32) throws {
-        bitReaders[p] = .init(reader: OggBitReader(try self.bytes(at: bytes, count: Int(count))))
+        bitReaders[p] = .init(reader: PacketBitReader(try self.bytes(at: bytes, count: Int(count))))
         try store(p + 32, Int64(count))
     }
 

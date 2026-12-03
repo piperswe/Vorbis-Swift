@@ -73,6 +73,84 @@ private struct RegionStorage: Sendable {
         }
     }
 
+    func readBytes(at start: Int, count: Int) -> [UInt8] {
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(count)
+        for offset in stride(from: 0, to: count, by: 8) {
+            let width = min(8, count - offset)
+            var word = read(at: start + offset, width: width)
+            for _ in 0..<width {
+                bytes.append(UInt8(truncatingIfNeeded: word))
+                word >>= 8
+            }
+        }
+        return bytes
+    }
+
+    mutating func writeBytes<C: Collection>(_ bytes: C, at start: Int) where C.Element == UInt8 {
+        var word: UInt64 = 0
+        var width = 0
+        var offset = start
+        for byte in bytes {
+            word |= UInt64(byte) << (width * 8)
+            width += 1
+            if width == 8 {
+                write(word, at: offset, width: 8)
+                offset += 8
+                word = 0
+                width = 0
+            }
+        }
+        if width > 0 { write(word, at: offset, width: width) }
+    }
+
+    mutating func copyBytes(from start: Int, to offset: Int, count: Int) {
+        if start == offset { return }
+        let backward = offset > start && offset - start < count
+        if (start | offset) & 7 == 0 {
+            let sourceWord = start >> 3
+            let destinationWord = offset >> 3
+            let wholeWords = count >> 3
+            let tail = count & 7
+            if backward {
+                if tail > 0 {
+                    let index = wholeWords * 8
+                    let word = read(at: start + index, width: tail)
+                    write(word, at: offset + index, width: tail)
+                }
+                for index in (0..<wholeWords).reversed() {
+                    words[destinationWord + index] = words[sourceWord + index]
+                }
+            } else {
+                for index in 0..<wholeWords {
+                    words[destinationWord + index] = words[sourceWord + index]
+                }
+                if tail > 0 {
+                    let index = wholeWords * 8
+                    let word = read(at: start + index, width: tail)
+                    write(word, at: offset + index, width: tail)
+                }
+            }
+            return
+        }
+
+        if backward {
+            var remaining = count
+            while remaining > 0 {
+                let width = min(8, remaining)
+                remaining -= width
+                let word = read(at: start + remaining, width: width)
+                write(word, at: offset + remaining, width: width)
+            }
+        } else {
+            for index in stride(from: 0, to: count, by: 8) {
+                let width = min(8, count - index)
+                let word = read(at: start + index, width: width)
+                write(word, at: offset + index, width: width)
+            }
+        }
+    }
+
     func readFloats(at start: Int, count: Int) -> [Float] {
         guard start & 3 == 0 else {
             return (0..<count).map { Float(codecBits: read(at: start + $0 * 4, width: 4)) }
@@ -144,6 +222,7 @@ private struct MemoryRegion {
     private var freedBlocks: [Int: [Int]] = [:]
     private var activeWords = 0
 
+    var residue2Plans: [Int64: Residue2Plan] = [:]
     var toneMaskPlans: [Int64: ToneMaskPlan] = [:]
     var floorGains: [Float]?
     var fftPlans: [Int: ForwardFFT] = [:]
@@ -323,18 +402,16 @@ private struct MemoryRegion {
     public func bytes(at address: Int64, count: Int) throws -> [UInt8] {
         if count == 0 { return [] }
         if let (tables, start) = try tableRange(address, count: count) {
-            return (start..<start + count).map { UInt8(truncatingIfNeeded: tables.read(at: $0, width: 1)) }
+            return tables.readBytes(at: start, count: count)
         }
         let start = try position(address, count: count)
-        return (start..<start + count).map { UInt8(truncatingIfNeeded: arena.read(at: $0, width: 1)) }
+        return arena.readBytes(at: start, count: count)
     }
 
     public func write<C: Collection>(_ bytes: C, at address: Int64) throws where C.Element == UInt8 {
         guard !bytes.isEmpty else { return }
         let start = try position(address, count: bytes.count)
-        for (offset, byte) in bytes.enumerated() {
-            arena.write(UInt64(byte), at: start + offset, width: 1)
-        }
+        arena.writeBytes(bytes, at: start)
     }
 
     public func floats(at address: Int64, count: Int) throws -> [Float] {
@@ -345,6 +422,22 @@ private struct MemoryRegion {
         }
         let start = try position(address, count: count * 4)
         return arena.readFloats(at: start, count: count)
+    }
+
+    func int32s(at address: Int64, count: Int) throws -> [Int32] {
+        guard count >= 0, count <= Int.max / 4 else { throw KernelFault.invalidSize }
+        if count == 0 { return [] }
+        let start = try position(address, count: count * 4)
+        return (0..<count).map { Int32(codecBits: arena.read(at: start + $0 * 4, width: 4)) }
+    }
+
+    func writeInt32s(_ values: ArraySlice<Int32>, at address: Int64) throws {
+        guard values.count <= Int.max / 4 else { throw KernelFault.invalidSize }
+        if values.isEmpty { return }
+        let start = try position(address, count: values.count * 4)
+        for (index, value) in values.enumerated() {
+            arena.write(value.codecBits, at: start + index * 4, width: 4)
+        }
     }
 
     func int64s(at address: Int64, count: Int) throws -> [Int64] {
@@ -386,22 +479,7 @@ private struct MemoryRegion {
             return
         }
         let start = try position(source, count: count)
-        if offset > start && offset - start < count {
-            // Copy overlapping bytes from the end when moving to a higher offset.
-            var remaining = count
-            while remaining > 0 {
-                let width = min(8, remaining)
-                remaining -= width
-                let bits = arena.read(at: start + remaining, width: width)
-                arena.write(bits, at: offset + remaining, width: width)
-            }
-        } else {
-            for index in stride(from: 0, to: count, by: 8) {
-                let width = min(8, count - index)
-                let bits = arena.read(at: start + index, width: width)
-                arena.write(bits, at: offset + index, width: width)
-            }
-        }
+        arena.copyBytes(from: start, to: offset, count: count)
     }
 
     public func bufferSize(_ address: Int64) throws -> Int {

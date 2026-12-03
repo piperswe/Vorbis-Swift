@@ -182,7 +182,7 @@ extension Kernel {
         switch function {
         case -133: return try port_res0_inverse(a0, a1, a2, a3, a4)
         case -139: return try port_res1_inverse(a0, a1, a2, a3, a4)
-        case -142: return try port_res2_inverse(a0, a1, a2, a3, a4)
+        case -142: return try inverseInterleavedResidue(a0, a1, a2, a3, a4)
         default: throw KernelFault.invalidDispatch
         }
     }

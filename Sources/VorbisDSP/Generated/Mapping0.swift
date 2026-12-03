@@ -707,7 +707,7 @@ extension Kernel {
                 let v_value545: Int32 = try load(v_arrayidx322, Int32.self)
                 let v_channels323: Int64 = try displaced(v_value6, 4)
                 let v_value547: Int32 = try load(v_channels323, Int32.self)
-                try port__vp_couple_quantize_normalize(v_k_2, v_psy_g_param, v_add_ptr22, v_value53, v_call, v_call10, v_value21, v_value545, v_value547)
+                try coupleQuantized(v_k_2, v_psy_g_param, v_add_ptr22, v_value53, v_call, v_call10, v_value21, v_value545, v_value547, (tableBase + 1632))
                 v_i_3 = 0
                 block = 34
                 continue
@@ -909,7 +909,6 @@ extension Kernel {
         var v_inc96: Int32 = 0
         var v_j_0: Int32 = 0
         var v_j_1: Int32 = 0
-        var v_sub: Int32 = 0
         var v_value23: Int64 = 0
         var v_value248: Int64 = 0
         var v_value257: Int64 = 0
@@ -1215,11 +1214,9 @@ extension Kernel {
                 block = 11
                 continue
             case 20: // for.end117
-                let v_coupling_steps118: Int64 = try displaced(v_l, 1156)
-                let v_value229: Int32 = try load(v_coupling_steps118, Int32.self)
-                v_sub = v_value229 &- 1
-                v_i_3 = v_sub
-                block = 21
+                try undoCoupling(v_vb, v_l, v_conv3, v_value5)
+                v_i_4 = 0
+                block = 33
                 continue
             case 21: // for.cond119
                 let v_cmp120: Bool = v_i_3 >= 0

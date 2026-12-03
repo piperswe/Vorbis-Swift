@@ -53,6 +53,19 @@ final class MemorySafetyTests: XCTestCase {
         XCTAssertEqual(try kernel.bytes(at: buffer, count: 10), Array(original.prefix(10)))
     }
 
+    func testAlignedCopiesPreserveOverlappingTail() throws {
+        let kernel = Kernel()
+        let buffer = try kernel.allocate(32)
+        let original = Array(UInt8(0)...31)
+        for (source, destination) in [(0, 8), (8, 0)] {
+            try kernel.write(original, at: buffer)
+            try kernel.copy(to: buffer + Int64(destination), from: buffer + Int64(source), count: 17)
+            var expected = original
+            expected.replaceSubrange(destination..<destination + 17, with: original[source..<source + 17])
+            XCTAssertEqual(try kernel.bytes(at: buffer, count: 32), expected)
+        }
+    }
+
     func testPackedFloatsPreserveAdjacentBytes() throws {
         let kernel = Kernel()
         let address = try kernel.allocate(32)

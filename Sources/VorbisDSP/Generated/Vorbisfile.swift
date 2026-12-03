@@ -5731,6 +5731,11 @@ extension Kernel {
                 block = 13
                 continue
             case 13: // if.end47
+                if v_word == 1 || v_word == 2 {
+                    try packIntegerPCM(v_pcm, v_buffer, v_samples_0, v_conv26, v_word, v_sgned, v_bigendianp)
+                    block = 49
+                    continue
+                }
                 let v_cmp48: Bool = v_word == 1
                 if v_cmp48 {
                     block = 14

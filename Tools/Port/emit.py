@@ -72,6 +72,8 @@ def emit(name, f):
         return lines + ['    referenceRound(v_f)', '}']
     if name == '_vp_psy_clear':
         lines.append('    toneMaskPlans.removeValue(forKey: v_p)')
+    if name == 'res0_free_look':
+        lines.append('    residue2Plans.removeValue(forKey: v_i)')
     blocks = dict(f['blocks'])
     if name == 'render_line':
         table = next(i['args'][0] for instrs in blocks.values() for i in instrs
@@ -97,6 +99,8 @@ def emit(name, f):
                     used.add(token[1:])
                     if origins[token[1:]][0] != b or i['op']=='phi': shared.add(token[1:])
     for n in sorted(shared):
+        if name == 'mapping0_inverse' and n == 'sub':
+            continue
         t=origins[n][1]
         lines.append('    var '+var(n)+': '+types[t]+' = '+value('0',t))
     if any(i['op']=='alloca' for instrs in blocks.values() for i in instrs):
@@ -109,6 +113,22 @@ def emit(name, f):
     for b,instrs in blocks.items():
         if many: lines.append('        case '+str(ids[b])+': // '+b)
         start = len(lines)
+        if name == 'mapping0_inverse' and b == 'for.end117':
+            lines += [
+                indent + 'try undoCoupling(v_vb, v_l, v_conv3, v_value5)',
+                indent + 'v_i_4 = 0',
+                indent + 'block = ' + str(ids['for.cond184']),
+                indent + 'continue',
+            ]
+            continue
+        if name == 'ov_read_filter' and b == 'if.end47':
+            lines += [
+                indent + 'if v_word == 1 || v_word == 2 {',
+                indent + '    try packIntegerPCM(v_pcm, v_buffer, v_samples_0, v_conv26, v_word, v_sgned, v_bigendianp)',
+                indent + '    block = ' + str(ids['if.end244']),
+                indent + '    continue',
+                indent + '}',
+            ]
         if name == 'vorbis_synthesis_blockin' and b == 'for.cond':
             lines += [
                 indent + 'try overlapSynthesis(v_v, v_vb, v_value7, v_value9, v__conv31, v_conv31_, v_conv, v_conv25, v_conv31)',
@@ -175,6 +195,7 @@ def emit(name, f):
                 if target.startswith('@'):
                     callee_name = target[1:]
                     callee = {
+                        '_vp_couple_quantize_normalize': 'coupleQuantized',
                         'mdct_forward': 'mdctForward',
                         'mdct_backward': 'mdctBackward',
                         'drft_forward': 'forwardFFT',
@@ -182,6 +203,11 @@ def emit(name, f):
                         '_vp_tonemask': 'toneMask',
                         '_vp_offset_and_mix': 'mixNoiseAndTone',
                     }.get(callee_name, fn(callee_name))
+                    if callee_name == '_vp_couple_quantize_normalize':
+                        tables = [insn['args'][0] for _, block in functions[callee_name]['blocks']
+                                  for insn in block if insn['op'] == 'getelementptr'
+                                  and insn['args'][0].startswith('&')]
+                        passed.append(value(tables[-1]))
                     if callee_name == 'qsort' and a[-2] == '@apsort':
                         callee = 'sortAmplitudePointers'
                         passed = passed[:2]
@@ -226,7 +252,7 @@ def emit(name, f):
             else: put(('' if i['id'] in shared else 'let ')+var(i['id'])+('' if i['id'] in shared else ': '+types[t])+' = '+e)
         if b not in bodies:
             bodies[b] = [line[len(indent):] for line in lines[start:]]
-    if many and name != 'vorbis_synthesis_blockin':
+    if many and name not in ('vorbis_synthesis_blockin', 'mapping0_inverse', 'ov_read_filter'):
         try:
             flow = structured(blocks, bodies, lambda b,t: edges[b,t], value)
             return preamble + flow + ['}']
@@ -283,7 +309,8 @@ for sig in indirect:
     for name, identifier in function_ids.items():
         f = functions[name]
         if swift_signature([t for _,t in f['args']], f['result']) == sig:
-            dispatch.append(f'        case {identifier}: return try {fn(name)}({actual})')
+            callee = 'inverseInterleavedResidue' if name == 'res2_inverse' else fn(name)
+            dispatch.append(f'        case {identifier}: return try {callee}({actual})')
     for identifier, callee in callbacks.get(sig, []):
         dispatch.append(f'        case {identifier}: return try {callee}({actual})')
     dispatch.extend(['        default: throw KernelFault.invalidDispatch', '        }', '    }', ''])
