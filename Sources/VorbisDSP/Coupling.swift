@@ -78,13 +78,14 @@ private struct ChannelCoupling {
         self.steps = steps
     }
 
-    func quantize(_ mdct: [Float], to output: inout [Int32], active: inout [Int32]) throws {
+    func quantize(_ mdct: [Float], to output: inout [Int32], active: inout [Int32], codedFrames: Int) throws {
         let originalActivity = active
         var bins = [Bin](repeating: Bin(floor: 0), count: channels * partition)
         var candidates: [Int] = []
         candidates.reserveCapacity(partition)
 
-        for start in stride(from: 0, to: count, by: partition) {
+        for start in stride(from: 0, to: codedFrames, by: partition) {
+            // Normalization can promote a bin anywhere in the final coded partition.
             let length = min(partition, count - start)
             active = originalActivity
             for channel in 0..<channels {
@@ -249,7 +250,7 @@ private struct ChannelCoupling {
 extension Kernel {
     func coupleQuantized(_ blob: Int32, _ global: Int64, _ lookup: Int64, _ mapping: Int64,
                          _ mdctPlanes: Int64, _ workPlanes: Int64, _ nonzero: Int64,
-                         _ lowpass: Int32, _ channels: Int32, _ table: Int64) throws {
+                         _ lowpass: Int32, _ channels: Int32, _ table: Int64, setup: Int64) throws {
         let count = Int(try load(lookup, Int32.self))
         let info = try load(lookup + 8, Int64.self)
         let normalize = try load(info + 500, Int32.self) != 0
@@ -276,11 +277,27 @@ extension Kernel {
             mdct.append(contentsOf: try floats(at: input, count: count))
             work.append(contentsOf: try int32s(at: output, count: count))
         }
-        try config.quantize(mdct, to: &work, active: &active)
+        let codedFrames = channels == 2
+            ? ((try? codedStereoFrames(mapping, setup: setup, count: count)) ?? count)
+            : count
+        try config.quantize(mdct, to: &work, active: &active, codedFrames: codedFrames)
         for (channel, address) in outputs.enumerated() {
             let start = channel * count
             try writeInt32s(work[start..<start + count], at: address)
         }
         try writeInt32s(active[...], at: nonzero)
+    }
+
+    func codedStereoFrames(_ mapping: Int64, setup: Int64, count: Int) throws -> Int {
+        guard try load(mapping, Int32.self) == 1,
+              try load(displaced(mapping, 4), Int64.self) == 0 else { return count }
+        let residue = Int64(try load(displaced(mapping, 1092), Int32.self))
+        let residueCount = Int64(try load(displaced(setup, 28), Int32.self))
+        guard (0..<64).contains(residue), residue < residueCount,
+              try load(displaced(setup, 2088 + residue * 4), Int32.self) == 2 else { return count }
+        let parameters = try load(displaced(setup, 2344 + residue * 8), Int64.self)
+        let end = try load(displaced(parameters, 8), Int64.self)
+        guard end > 0, end < Int64(count) * 2 else { return count }
+        return Int((end + 1) / 2)
     }
 }

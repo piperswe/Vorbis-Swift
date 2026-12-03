@@ -191,6 +191,29 @@ final class MemorySafetyTests: XCTestCase {
         XCTAssertEqual(try kernel.floats(at: coefficientsAndOutput, count: 3), [-1, -1, -1])
     }
 
+    func testStereoEncoderResidueRangeRoundsUpToCoverBothChannels() throws {
+        let kernel = Kernel()
+        let mapping = try kernel.allocate(1_160)
+        let setup = try kernel.allocate(2_360)
+        let residue = try kernel.allocate(32)
+        try kernel.store(mapping, Int32(1))
+        try kernel.store(mapping + 1_092, Int32(1))
+        try kernel.store(setup + 28, Int32(2))
+        try kernel.store(setup + 2_092, Int32(2))
+        try kernel.store(setup + 2_352, residue)
+
+        for (end, frames): (Int64, Int) in [(63, 32), (64, 32), (65, 33), (127, 64), (128, 64), (129, 64)] {
+            try kernel.store(residue + 8, end)
+            XCTAssertEqual(try kernel.codedStereoFrames(mapping, setup: setup, count: 64), frames)
+        }
+        try kernel.store(residue + 8, Int64(64))
+        try kernel.store(mapping + 8, Int32(1))
+        XCTAssertEqual(try kernel.codedStereoFrames(mapping, setup: setup, count: 64), 64)
+        try kernel.store(mapping + 8, Int32(0))
+        try kernel.store(setup + 2_092, Int32(1))
+        XCTAssertEqual(try kernel.codedStereoFrames(mapping, setup: setup, count: 64), 64)
+    }
+
     func testSparseMappedCodebookPreservesVectorOrderAndPacketPosition() throws {
         let kernel = Kernel()
         let writer = OggBitWriter()

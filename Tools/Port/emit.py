@@ -250,6 +250,7 @@ def emit(name, f):
                                   for insn in block if insn['op'] == 'getelementptr'
                                   and insn['args'][0].startswith('&')]
                         passed.append(value(tables[-1]))
+                        passed.append('setup: v_value8')
                     if callee_name == 'qsort' and a[-2] == '@apsort':
                         callee = 'sortAmplitudePointers'
                         passed = passed[:2]

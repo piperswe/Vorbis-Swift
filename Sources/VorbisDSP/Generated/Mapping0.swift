@@ -498,7 +498,7 @@ extension Kernel {
                 let v_value545: Int32 = try load(v_arrayidx322, Int32.self)
                 let v_channels323: Int64 = try displaced(v_value6, 4)
                 let v_value547: Int32 = try load(v_channels323, Int32.self)
-                try coupleQuantized(v_k_2, v_psy_g_param, v_add_ptr22, v_value53, v_call, v_call10, v_value21, v_value545, v_value547, (tableBase + 1632))
+                try coupleQuantized(v_k_2, v_psy_g_param, v_add_ptr22, v_value53, v_call, v_call10, v_value21, v_value545, v_value547, (tableBase + 1632), setup: v_value8)
                 v_i_3 = 0
                 block = 34
                 continue
