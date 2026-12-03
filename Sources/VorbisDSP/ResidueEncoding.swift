@@ -65,13 +65,14 @@ struct ResidueEncodingBook {
 
         var selected = Int(entry)
         if lengths[selected] == 0 {
+            var target = SIMD8<Int32>(repeating: 0)
+            for dimension in 0..<dimensions {
+                target[dimension] = samples[start + dimension]
+            }
             var best: Int32 = -1
             for (candidate, vector) in sparseVectors {
-                var error: Int32 = 0
-                for dimension in 0..<dimensions {
-                    let distance = vector[dimension] &- samples[start + dimension]
-                    error &+= distance &* distance
-                }
+                let distance = vector &- target
+                let error = (distance &* distance).wrappedSum()
                 if best == -1 || error < best {
                     best = error
                     selected = candidate
