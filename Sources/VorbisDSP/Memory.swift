@@ -584,7 +584,7 @@ private struct MemoryRegion {
         }
         let setup = try resource("Setup")
         var result = RegionStorage(count: setup.count)
-        for (index, byte) in setup.enumerated() { result.write(UInt64(byte), at: index, width: 1) }
+        result.writeBytes(Array(setup), at: 0)
         let relocations = Array(try resource("Relocations"))
         guard relocations.count % 8 == 0 else { throw KernelFault.invalidReferenceState }
         func word(at offset: Int) -> UInt32 {
