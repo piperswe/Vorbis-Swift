@@ -196,6 +196,7 @@ def emit(name, f):
                     callee_name = target[1:]
                     callee = {
                         '_vp_couple_quantize_normalize': 'coupleQuantized',
+                        'floor1_fit': 'fitFloor',
                         'mdct_forward': 'mdctForward',
                         'mdct_backward': 'mdctBackward',
                         'drft_forward': 'forwardFFT',

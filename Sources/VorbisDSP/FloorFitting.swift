@@ -1,0 +1,230 @@
+// Adapted from Xiph.Org libvorbis 1.3.7 lib/floor1.c. See LICENSE.
+
+private struct FloorFitSums {
+    var x: Int32 = 0
+    var y: Int32 = 0
+    var xx: Int32 = 0
+    var xy: Int32 = 0
+    var count: Int32 = 0
+
+    mutating func add(x: Int32, y: Int32) {
+        self.x &+= x
+        self.y &+= y
+        xx &+= x &* x
+        xy &+= x &* y
+        count &+= 1
+    }
+}
+
+private struct FloorFitInterval {
+    var audible = FloorFitSums()
+    var masked = FloorFitSums()
+}
+
+private struct FloorFitPoint {
+    var fromLeft: Int32 = -200
+    var fromRight: Int32 = -200
+
+    var value: Int32 {
+        if fromLeft < 0 { return fromRight }
+        if fromRight < 0 { return fromLeft }
+        return (fromLeft + fromRight) >> 1
+    }
+}
+
+private struct FloorFit {
+    let posts: [Int32]
+    let sorted: [Int]
+    let order: [Int]
+    let lower: [Int]
+    let upper: [Int]
+    let count: Int
+    let maxOver: Float
+    let maxUnder: Float
+    let maxError: Float
+    let weight: Float
+    let attenuation: Float
+
+    init?(kernel: Kernel, lookup: Int64) throws {
+        count = Int(try kernel.load(lookup + 1288, Int32.self))
+        let postCount = Int(try kernel.load(lookup + 1284, Int32.self))
+        guard (1...4096).contains(count), (2...65).contains(postCount) else { return nil }
+        let info = try kernel.load(lookup + 1296, Int64.self)
+        posts = try kernel.int32s(at: info + 836, count: postCount)
+        order = try kernel.int32s(at: lookup + 520, count: postCount).map(Int.init)
+        lower = try kernel.int32s(at: lookup + 1032, count: postCount - 2).map(Int.init)
+        upper = try kernel.int32s(at: lookup + 780, count: postCount - 2).map(Int.init)
+        sorted = try kernel.int32s(at: lookup, count: postCount).map(Int.init)
+        guard posts[0] == 0, posts[1] == count, sorted.first == 0, sorted.last == count,
+              zip(sorted, sorted.dropFirst()).allSatisfy({ $0 < $1 }) else { return nil }
+        for i in posts.indices {
+            guard order.indices.contains(order[i]), sorted[order[i]] == Int(posts[i]) else { return nil }
+            if i >= 2 {
+                let left = lower[i - 2], right = upper[i - 2]
+                guard (0..<i).contains(left), (0..<i).contains(right),
+                      posts[left] < posts[i], posts[i] < posts[right] else { return nil }
+            }
+        }
+        maxOver = try kernel.load(info + 1096, Float.self)
+        maxUnder = try kernel.load(info + 1100, Float.self)
+        maxError = try kernel.load(info + 1104, Float.self)
+        weight = try kernel.load(info + 1108, Float.self)
+        attenuation = try kernel.load(info + 1112, Float.self)
+    }
+
+    func fit(mask: [Float], mdct: [Float]) throws -> [Int32]? {
+        let quantized = mask.map { sample -> Int32 in
+            let scaled = sample * Float(bitPattern: 1089080993) + 1023.5
+            guard scaled > 0, scaled < 2_147_483_648 else { return 0 }
+            return scaled >= 1023 ? 1023 : Int32(scaled)
+        }
+        let audible = mask.indices.map { mdct[$0] + attenuation >= mask[$0] }
+        var intervals: [FloorFitInterval] = []
+        intervals.reserveCapacity(posts.count - 1)
+        var hasAudible = false
+        for i in 0..<(sorted.count - 1) {
+            var interval = FloorFitInterval()
+            for bin in sorted[i]...min(sorted[i + 1], count - 1) where quantized[bin] != 0 {
+                if audible[bin] {
+                    interval.audible.add(x: Int32(bin), y: quantized[bin])
+                    hasAudible = true
+                } else {
+                    interval.masked.add(x: Int32(bin), y: quantized[bin])
+                }
+            }
+            intervals.append(interval)
+        }
+        guard hasAudible else { return nil }
+
+        let (first, last, _) = fitLine(intervals[...], start: 0, end: Int32(count))
+        var points = [FloorFitPoint](repeating: FloorFitPoint(), count: posts.count)
+        points[0] = FloorFitPoint(fromLeft: first, fromRight: first)
+        points[1] = FloorFitPoint(fromLeft: last, fromRight: last)
+        var leftNeighbors = [Int](repeating: 0, count: posts.count)
+        var rightNeighbors = [Int](repeating: 1, count: posts.count)
+        var searched = [Int](repeating: -1, count: posts.count)
+
+        for i in 2..<posts.count {
+            let position = order[i]
+            let left = leftNeighbors[position]
+            let right = rightNeighbors[position]
+            guard searched[left] != right else { continue }
+            searched[left] = right
+            let leftValue = points[left].value
+            let rightValue = points[right].value
+            guard leftValue != -1, rightValue != -1 else { throw KernelFault.invalidReferenceState }
+            if !exceedsError(start: posts[left], end: posts[right], first: leftValue, last: rightValue,
+                             quantized: quantized, audible: audible) { continue }
+
+            let (leftFirst, leftLast, validLeft) = fitLine(intervals[order[left]..<position],
+                                                          start: posts[left], end: posts[i])
+            let (rightFirst, rightLast, validRight) = fitLine(intervals[position..<order[right]],
+                                                             start: posts[i], end: posts[right])
+            guard validLeft || validRight else { continue }
+            let leftStart = validLeft ? leftFirst : leftValue
+            let leftEnd = validLeft ? leftLast : rightFirst
+            let rightStart = validRight ? rightFirst : leftEnd
+            let rightEnd = validRight ? rightLast : rightValue
+
+            points[left].fromRight = leftStart
+            if left == 0 { points[left].fromLeft = leftStart }
+            points[i] = FloorFitPoint(fromLeft: leftEnd, fromRight: rightStart)
+            points[right].fromLeft = rightEnd
+            if right == 1 { points[right].fromRight = rightEnd }
+
+            if leftEnd >= 0 || rightStart >= 0 {
+                for bin in (0..<position).reversed() {
+                    guard rightNeighbors[bin] == right else { break }
+                    rightNeighbors[bin] = i
+                }
+                for bin in (position + 1)..<posts.count {
+                    guard leftNeighbors[bin] == left else { break }
+                    leftNeighbors[bin] = i
+                }
+            }
+        }
+        var output = [points[0].value, points[1].value]
+        output.reserveCapacity(posts.count)
+        for i in 2..<posts.count {
+            let left = lower[i - 2]
+            let right = upper[i - 2]
+            let first = output[left] & 0x7fff
+            let last = output[right] & 0x7fff
+            let predicted = first + (last - first) * (posts[i] - posts[left]) / (posts[right] - posts[left])
+            let value = points[i].value
+            output.append(value >= 0 && predicted != value ? value : predicted | 0x8000)
+        }
+        return output
+    }
+
+    private func fitLine(_ intervals: ArraySlice<FloorFitInterval>, start: Int32, end: Int32)
+        -> (Int32, Int32, Bool) {
+        var x = 0.0
+        var y = 0.0
+        var xx = 0.0
+        var xy = 0.0
+        var count = 0.0
+        for interval in intervals {
+            let a = interval.audible
+            let b = interval.masked
+            let emphasis = Double(Float(b.count + a.count) * weight / Float(a.count + 1)) + 1
+            x += Double(b.x) + Double(a.x) * emphasis
+            y += Double(b.y) + Double(a.y) * emphasis
+            xx += Double(b.xx) + Double(a.xx) * emphasis
+            xy += Double(b.xy) + Double(a.xy) * emphasis
+            count += Double(b.count) + Double(a.count) * emphasis
+        }
+        let denominator = count * xx - x * x
+        guard denominator > 0 else { return (0, 0, false) }
+        let intercept = (y * xx - xy * x) / denominator
+        let slope = (count * xy - x * y) / denominator
+        let first = Int32(exactly: (intercept + slope * Double(start)).rounded(.toNearestOrEven)) ?? .min
+        let last = Int32(exactly: (intercept + slope * Double(end)).rounded(.toNearestOrEven)) ?? .min
+        return (min(1023, max(0, first)), min(1023, max(0, last)), true)
+    }
+
+    private func exceedsError(start: Int32, end: Int32, first: Int32, last: Int32,
+                              quantized: [Int32], audible: [Bool]) -> Bool {
+        let width = end - start
+        let change = last - first
+        let step = change / width
+        let extra = change < 0 ? step - 1 : step + 1
+        let remainder = abs(change) - abs(step * width)
+        var error: Int32 = 0
+        var y = first
+        var deviation: Int32 = 0
+        for bin in Int(start)..<Int(end) {
+            let value = quantized[bin]
+            let difference = y - value
+            deviation &+= difference &* difference
+            if audible[bin] && (bin == start || value != 0) {
+                if Float(y) + maxOver < Float(value) || Float(y) - maxUnder > Float(value) {
+                    return true
+                }
+            }
+            error += remainder
+            if error >= width {
+                error -= width
+                y += extra
+            } else {
+                y += step
+            }
+        }
+        let length = Float(width)
+        if maxOver * maxOver / length > maxError || maxUnder * maxUnder / length > maxError { return false }
+        return Float(deviation / width) > maxError
+    }
+}
+
+extension Kernel {
+    func fitFloor(_ block: Int64, _ lookup: Int64, _ mdct: Int64, _ mask: Int64) throws -> Int64 {
+        guard let fit = try FloorFit(kernel: self, lookup: lookup) else {
+            return try port_floor1_fit(block, lookup, mdct, mask)
+        }
+        guard let posts = try fit.fit(mask: floats(at: mask, count: fit.count),
+                                      mdct: floats(at: mdct, count: fit.count)) else { return 0 }
+        let output = try port__vorbis_block_alloc(block, Int64(posts.count) * 4)
+        try writeInt32s(posts[...], at: output)
+        return output
+    }
+}
