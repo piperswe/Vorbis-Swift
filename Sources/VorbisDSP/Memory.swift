@@ -267,7 +267,8 @@ private struct RegionStorage: Sendable {
         for pair in 0..<quarterWords {
             let rotated = plan.rotateOutput(work[pair], at: pair)
             let first = SIMD2(rotated[1], rotated[3])
-            let second = -SIMD2(rotated[0], rotated[2])
+            // Scalar negation preserves the sign change for zero.
+            let second = SIMD2(-rotated[0], -rotated[2])
             let mirror = quarterWords - 1 - pair
             // The inverse MDCT produces two mirrored pairs of quarters.
             words[base + mirror] = UInt64(first[1].bitPattern) | UInt64(first[0].bitPattern) << 32
