@@ -4,22 +4,8 @@ struct PacketBitReader {
     private let size: Int64
     private var position: Int64 = 0
 
-    init(_ bytes: [UInt8]) {
-        size = Int64(bytes.count) * 8
-        var words: [UInt64] = []
-        words.reserveCapacity(bytes.count / 8 + (bytes.count.isMultiple(of: 8) ? 0 : 1))
-        var word: UInt64 = 0
-        var shift = 0
-        for byte in bytes {
-            word |= UInt64(byte) << shift
-            shift += 8
-            if shift == 64 {
-                words.append(word)
-                word = 0
-                shift = 0
-            }
-        }
-        if shift != 0 { words.append(word) }
+    init(words: [UInt64], byteCount: Int) {
+        size = Int64(byteCount) * 8
         self.words = words
     }
 

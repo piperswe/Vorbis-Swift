@@ -1,9 +1,28 @@
 import Foundation
+import Ogg
 import XCTest
 import Vorbis
 @_spi(Port) @testable import VorbisDSP
 
 final class MemorySafetyTests: XCTestCase {
+    func testPacketWordsMatchOggBitReaderAcrossAlignmentAndEndOfInput() throws {
+        let kernel = Kernel()
+        let allocation = try kernel.allocate(20)
+        let packet = (0..<13).map { UInt8(truncatingIfNeeded: $0 * 83 + 19) }
+
+        for offset in [0, 3] {
+            let address = allocation + Int64(offset)
+            try kernel.write(packet, at: address)
+            var reader = try kernel.packetReader(at: address, count: packet.count)
+            var reference = OggBitReader(packet)
+            for width in [32, 29, 32, 11, 0, 1, 0] {
+                XCTAssertEqual(reader.look(bits: width), reference.look(bits: width))
+                XCTAssertEqual(reader.read(bits: width), reference.read(bits: width))
+                XCTAssertEqual(reader.byteCount, reference.byteCount)
+            }
+        }
+    }
+
     func testRangesOverflowAndStaleAllocations() throws {
         let kernel = Kernel()
         let left = try kernel.allocate(16)

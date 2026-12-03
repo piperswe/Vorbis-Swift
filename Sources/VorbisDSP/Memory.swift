@@ -73,6 +73,18 @@ private struct RegionStorage: Sendable {
         }
     }
 
+    func readWords(at start: Int, byteCount: Int) -> [UInt64] {
+        let count = byteCount / 8 + (byteCount.isMultiple(of: 8) ? 0 : 1)
+        if start.isMultiple(of: 8) {
+            let first = start / 8
+            return Array(words[first..<first + count])
+        }
+        return (0..<count).map { index in
+            let offset = index * 8
+            return read(at: start + offset, width: min(8, byteCount - offset))
+        }
+    }
+
     func readBytes(at start: Int, count: Int) -> [UInt8] {
         var bytes: [UInt8] = []
         bytes.reserveCapacity(count)
@@ -397,6 +409,15 @@ private struct MemoryRegion {
         guard (1...8).contains(width) else { throw KernelFault.invalidSize }
         let start = try position(address, count: width)
         arena.write(value.codecBits, at: start, width: width)
+    }
+
+    func packetReader(at address: Int64, count: Int) throws -> PacketBitReader {
+        if count == 0 { return PacketBitReader(words: [], byteCount: 0) }
+        if let (tables, start) = try tableRange(address, count: count) {
+            return PacketBitReader(words: tables.readWords(at: start, byteCount: count), byteCount: count)
+        }
+        let start = try position(address, count: count)
+        return PacketBitReader(words: arena.readWords(at: start, byteCount: count), byteCount: count)
     }
 
     public func bytes(at address: Int64, count: Int) throws -> [UInt8] {

@@ -120,8 +120,7 @@ struct Residue2Plan {
     let end: Int
     let grouping: Int
     let dictionarySize: Int
-    let classes: Int
-    let decodeMap: Int64
+    private let decodedClasses: [UInt8]
     private let phrasebook: ResidueCodebook
     private let books: [[ResidueCodebook?]]
     private let stageCount: Int
@@ -131,7 +130,7 @@ struct Residue2Plan {
         start = Int(clamping: try kernel.load(info, Int64.self))
         end = Int(clamping: try kernel.load(info + 8, Int64.self))
         grouping = Int(try kernel.load(info + 16, Int32.self))
-        classes = Int(try kernel.load(info + 20, Int32.self))
+        let classes = Int(try kernel.load(info + 20, Int32.self))
         dictionarySize = Int(try kernel.load(info + 24, Int32.self))
         stageCount = Int(try kernel.load(address + 12, Int32.self))
         guard (0...(1 << 24)).contains(start), (start...(1 << 24)).contains(end),
@@ -140,8 +139,22 @@ struct Residue2Plan {
             throw KernelFault.invalidReferenceState
         }
         let phrasebookAddress = try kernel.load(address + 24, Int64.self)
-        phrasebook = try ResidueCodebook(kernel: kernel, address: phrasebookAddress, phrasebook: true)
-        decodeMap = try kernel.load(address + 48, Int64.self)
+        let phrasebook = try ResidueCodebook(kernel: kernel, address: phrasebookAddress, phrasebook: true)
+        self.phrasebook = phrasebook
+        let dimensions = phrasebook.dimensions
+        guard dictionarySize <= (1 << 16) / dimensions else { throw KernelFault.invalidSize }
+        let decodeMap = try kernel.load(address + 48, Int64.self)
+        var decodedClasses = [UInt8](repeating: 0, count: dictionarySize * dimensions)
+        for index in phrasebook.originalIndices {
+            let word = Int(index)
+            guard (0..<dictionarySize).contains(word) else { continue }
+            let row = try kernel.load(decodeMap + Int64(word) * 8, Int64.self)
+            for (index, value) in try kernel.int32s(at: row, count: dimensions).enumerated() {
+                guard (0..<classes).contains(Int(value)) else { throw KernelFault.invalidReferenceState }
+                decodedClasses[word * dimensions + index] = UInt8(value)
+            }
+        }
+        self.decodedClasses = decodedClasses
         let stageMasks = try kernel.int32s(at: info + 32, count: classes)
         let classTable = try kernel.load(address + 32, Int64.self)
         let bookPointers = try kernel.int64s(at: classTable, count: classes)
@@ -173,7 +186,7 @@ struct Residue2Plan {
         books = rows
     }
 
-    func decode(kernel: Kernel, samples: inout [Float], frames: Int, channels: Int,
+    func decode(samples: inout [Float], frames: Int, channels: Int,
                 reader: inout PacketBitReader) throws {
         let count = (min(end, frames * channels) - start) / grouping
         guard count > 0 else { return }
@@ -188,11 +201,9 @@ struct Residue2Plan {
                     guard let entry = try phrasebook.decode(&reader) else { return }
                     let word = Int(phrasebook.originalIndices[entry])
                     guard (0..<dictionarySize).contains(word) else { return }
-                    let row = try kernel.load(decodeMap + Int64(word) * 8, Int64.self)
-                    guard row != 0 else { return }
+                    let start = word * dimensions
                     let used = min(dimensions, count - partition)
-                    for value in try kernel.int32s(at: row, count: used) {
-                        guard (0..<classes).contains(Int(value)) else { throw KernelFault.invalidReferenceState }
+                    for value in decodedClasses[start..<start + used] {
                         classifications.append(Int(value))
                     }
                 }
@@ -251,7 +262,7 @@ extension Kernel {
         }
         var reader = initialReader.reader
         defer { bitReaders[readerAddress] = OggReadState(reader: reader) }
-        try plan.decode(kernel: self, samples: &samples, frames: frames, channels: planeCount, reader: &reader)
+        try plan.decode(samples: &samples, frames: frames, channels: planeCount, reader: &reader)
         for channel in addresses.indices {
             let start = channel * frames
             try writeFloats(Array(samples[start..<start + frames]), at: addresses[channel])
