@@ -194,7 +194,7 @@ extension Kernel {
                 block = 17
                 continue
             case 17: // for.end161
-                try port__vp_noisemask(v_add_ptr22, v_add_ptr139, v_call119)
+                try estimateNoiseMask(v_add_ptr22, v_add_ptr139, v_call119)
                 let v_idxprom162: Int64 = Int64(truncatingIfNeeded: v_i_1)
                 let v_arrayidx163: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom162), 4)))
                 let v_value296: Float = try load(v_arrayidx163, Float.self)

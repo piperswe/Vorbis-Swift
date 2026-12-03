@@ -71,6 +71,7 @@ def emit(name, f):
     if name == 'vorbis_ftoi':
         return lines + ['    referenceRound(v_f)', '}']
     if name == '_vp_psy_clear':
+        lines.append('    noiseMaskPlans.removeValue(forKey: v_p)')
         lines.append('    toneMaskPlans.removeValue(forKey: v_p)')
     if name == 'vorbis_book_clear':
         lines.append('    residueEncodingBooks.removeValue(forKey: v_b)')
@@ -227,6 +228,7 @@ def emit(name, f):
                         'mdct_forward': 'mdctForward',
                         'mdct_backward': 'mdctBackward',
                         'bark_noise_hybridmp': 'barkNoiseMask',
+                        '_vp_noisemask': 'estimateNoiseMask',
                         '_vp_tonemask': 'toneMask',
                         '_vp_offset_and_mix': 'mixNoiseAndTone',
                     }.get(callee_name, fn(callee_name))
