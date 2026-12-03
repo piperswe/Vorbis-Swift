@@ -35,24 +35,27 @@ extension Kernel {
         let mdctPlan = try mdctPlan(load(transforms, Int64.self))
         let fft = try fftPlan(backend + 32 + current * 24)
         guard mdctPlan.size == count, fft.size == count else { throw KernelFault.invalidReferenceState }
-        try writeFloats(mdctPlan.forward(samples), at: mdct)
+        let coefficients = mdctPlan.forward(samples)
+        try writeFloats(coefficients, at: mdct)
 
-        let spectrum = fft.transform(samples)
+        var spectrum = fft.transform(samples)
         let scale = Float(Double(decibels(4 / Float(count))) + decibelCorrection)
-        var logSpectrum = [Float](repeating: 0, count: count / 2)
         let dc = Float(Double(scale + decibels(spectrum[0])) + decibelCorrection)
-        logSpectrum[0] = dc
+        spectrum[0] = dc
         var peak = dc
-        for bin in 1..<logSpectrum.count {
+        for bin in 1..<coefficients.count {
             let real = spectrum[2 * bin - 1]
             let imaginary = spectrum[2 * bin]
             let power = real * real + imaginary * imaginary
             let level = Float(Double(scale + 0.5 * decibels(power)) + decibelCorrection)
-            logSpectrum[bin] = level
+            spectrum[bin] = level
             if level > peak { peak = level }
         }
+        for (bin, coefficient) in coefficients.enumerated() {
+            spectrum[coefficients.count + bin] = Float(Double(decibels(coefficient)) + decibelCorrection)
+        }
         if peak > 0 { peak = 0 }
-        try writeFloats(logSpectrum, at: pcm)
+        try writeFloats(spectrum, at: pcm)
         try store(displaced(localPeaks, 4 * Int64(channel)), peak)
         return peak
     }
@@ -82,10 +85,5 @@ extension Kernel {
         for i in 0..<leftCount { samples[leftStart + i] *= left[i] }
         for i in 0..<rightCount { samples[rightStart + i] *= right[rightCount - 1 - i] }
         for i in rightEnd..<samples.count { samples[i] = 0 }
-    }
-
-    func logMDCT(_ coefficients: Int64, _ output: Int64, _ blockSize: Int32) throws {
-        let samples = try floats(at: coefficients, count: Int(blockSize) / 2)
-        try writeFloats(samples.map { Float(Double(decibels($0)) + decibelCorrection) }, at: output)
     }
 }

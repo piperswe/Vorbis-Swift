@@ -894,6 +894,7 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_vorbis_book_clear(_ v_b: Int64) throws -> Void {
+        residueEncodingBooks.removeValue(forKey: v_b)
         let v_valuelist: Int64 = try displaced(v_b, 32)
         let v_value2: Int64 = try load(v_valuelist, Int64.self)
         let v_tobool: Bool = v_value2 != 0

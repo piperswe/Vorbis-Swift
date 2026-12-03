@@ -135,7 +135,7 @@ extension Kernel {
 
     func dispatch_Int64_Int64_Int32_Int64_Int32(_ function: Int64, _ a0: Int64, _ a1: Int64, _ a2: Int32, _ a3: Int64) throws -> Int32 {
         switch function {
-        case -100: return try port__encodepart(a0, a1, a2, a3)
+        case -100: return try encodeResiduePartition(a0, a1, a2, a3)
         default: throw KernelFault.invalidDispatch
         }
     }

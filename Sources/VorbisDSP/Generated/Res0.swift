@@ -2227,7 +2227,7 @@ extension Kernel {
         }
         let v_tobool2: Bool = v_used_0 != 0
         if v_tobool2 {
-            v_call = try port__2class(v_vb, v_vl, v_in, v_ch)
+            v_call = try classifyInterleavedResidue(v_vb, v_vl, v_in, v_ch)
             v_retval_0 = v_call
         } else {
             v_retval_0 = 0

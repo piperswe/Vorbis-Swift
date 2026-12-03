@@ -191,7 +191,6 @@ extension Kernel {
                 let v_arrayidx145: Int64 = try displaced(v_call14, addOffset(0, scaled(Int64(v_idxprom144), 8)))
                 let v_value270: Int64 = try load(v_arrayidx145, Int64.self)
                 try port_llvm_memset_p0_i64(v_value270, 0, 120, false)
-                try logMDCT(v_value253, v_add_ptr139, v_value16)
                 block = 17
                 continue
             case 17: // for.end161

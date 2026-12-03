@@ -234,6 +234,7 @@ private struct MemoryRegion {
     private var freedBlocks: [Int: [Int]] = [:]
     private var activeWords = 0
 
+    var residueEncodingBooks: [Int64: ResidueEncodingBook] = [:]
     var residue2Plans: [Int64: Residue2Plan] = [:]
     var toneMaskPlans: [Int64: ToneMaskPlan] = [:]
     var floorGains: [Float]?

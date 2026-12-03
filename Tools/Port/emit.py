@@ -72,6 +72,8 @@ def emit(name, f):
         return lines + ['    referenceRound(v_f)', '}']
     if name == '_vp_psy_clear':
         lines.append('    toneMaskPlans.removeValue(forKey: v_p)')
+    if name == 'vorbis_book_clear':
+        lines.append('    residueEncodingBooks.removeValue(forKey: v_b)')
     if name == 'res0_free_look':
         lines.append('    residue2Plans.removeValue(forKey: v_i)')
     blocks = dict(f['blocks'])
@@ -155,9 +157,7 @@ def emit(name, f):
             continue
         def jump(dest):
             if name == 'mapping0_forward' and b == 'for.body128':
-                return ['try logMDCT(v_value253, v_add_ptr139, v_value16)',
-                        'block = ' + str(ids['for.end161']),
-                        'continue']
+                return ['block = ' + str(ids['for.end161']), 'continue']
             dest=dest.removeprefix('%')
             assigns=[]
             for p in phis.get(dest,[]):
@@ -220,6 +220,7 @@ def emit(name, f):
                     callee = {
                         '_vp_couple_quantize_normalize': 'coupleQuantized',
                         'floor1_fit': 'fitFloor',
+                        '_2class': 'classifyInterleavedResidue',
                         'mdct_forward': 'mdctForward',
                         'mdct_backward': 'mdctBackward',
                         'bark_noise_hybridmp': 'barkNoiseMask',
@@ -332,7 +333,10 @@ for sig in indirect:
     for name, identifier in function_ids.items():
         f = functions[name]
         if swift_signature([t for _,t in f['args']], f['result']) == sig:
-            callee = 'inverseInterleavedResidue' if name == 'res2_inverse' else fn(name)
+            callee = {
+                'res2_inverse': 'inverseInterleavedResidue',
+                '_encodepart': 'encodeResiduePartition',
+            }.get(name, fn(name))
             dispatch.append(f'        case {identifier}: return try {callee}({actual})')
     for identifier, callee in callbacks.get(sig, []):
         dispatch.append(f'        case {identifier}: return try {callee}({actual})')
