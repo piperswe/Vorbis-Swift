@@ -420,6 +420,7 @@ extension Kernel {
     }
 
     func port__ve_envelope_clear(_ v_e: Int64) throws -> Void {
+        envelopeAmplitudePlans.removeValue(forKey: v_e)
         var v_i_0: Int32 = 0
         var v_inc: Int32 = 0
         let v_mdct: Int64 = try displaced(v_e, 16)
@@ -966,7 +967,7 @@ extension Kernel {
                 let v_value99: Int64 = try load(v_filter, Int64.self)
                 let v_mul38: Int64 = v_i_0 &* 7
                 let v_add_ptr39: Int64 = try displaced(v_value99, addOffset(0, scaled(Int64(v_mul38), 144)))
-                let v_call40: Int32 = try port__ve_amp(v_value9, v_psy_g_param, v_add_ptr, v_arraydecay, v_add_ptr39)
+                let v_call40: Int32 = try envelopeAmplitude(v_value9, v_psy_g_param, v_add_ptr, v_arraydecay, v_add_ptr39)
                 v_or = v_ret_0 | v_call40
                 v_inc41 = v_i_0 &+ 1
                 (v_ret_0, v_i_0) = (v_or, v_inc41)

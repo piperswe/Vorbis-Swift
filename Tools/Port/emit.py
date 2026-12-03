@@ -70,6 +70,8 @@ def emit(name, f):
     lines = [signature(name, f, visibility)+' {']
     if name == 'vorbis_ftoi':
         return lines + ['    referenceRound(v_f)', '}']
+    if name == '_ve_envelope_clear':
+        lines.append('    envelopeAmplitudePlans.removeValue(forKey: v_e)')
     if name == '_vp_psy_clear':
         lines.append('    noiseMaskPlans.removeValue(forKey: v_p)')
         lines.append('    toneMaskPlans.removeValue(forKey: v_p)')
@@ -230,6 +232,7 @@ def emit(name, f):
                         'bark_noise_hybridmp': 'barkNoiseMask',
                         '_vp_noisemask': 'estimateNoiseMask',
                         '_vp_tonemask': 'toneMask',
+                        '_ve_amp': 'envelopeAmplitude',
                         '_vp_offset_and_mix': 'mixNoiseAndTone',
                     }.get(callee_name, fn(callee_name))
                     if callee_name == '_vp_couple_quantize_normalize':
