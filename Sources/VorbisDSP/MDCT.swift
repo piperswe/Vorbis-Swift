@@ -5,6 +5,25 @@ struct MDCTPlan {
     let trig: [Float]
     let bitReversal: [Int]
     let scale: Float
+    private let stageRotations: [[(sineCosine: SIMD4<Float>, cosineMinusSine: SIMD4<Float>)]]
+
+    init(size: Int, trig: [Float], bitReversal: [Int], scale: Float) {
+        self.size = size
+        self.trig = trig
+        self.bitReversal = bitReversal
+        self.scale = scale
+        stageRotations = (0..<(size.trailingZeroBitCount - 6)).map { stage in
+            let step = 4 << stage
+            return (0..<((size / 16) >> stage)).map { index in
+                // Traversing a group backwards visits the right pair first.
+                let right = 2 * index * step
+                let left = right + step
+                let lc = trig[left], ls = trig[left + 1]
+                let rc = trig[right], rs = trig[right + 1]
+                return (SIMD4(ls, lc, rs, rc), SIMD4(lc, -ls, rc, -rs))
+            }
+        }
+    }
 
     private static let cosinePiOverEight: Float = 0.9238795325112867
     private static let cosinePiOverFour: Float = 0.7071067811865476
@@ -131,112 +150,113 @@ struct MDCTPlan {
         butterfly16(&values, at: 16)
     }
 
-    private static func butterfly32(_ values: inout [SIMD2<Float>], at start: Int) {
-        // Use fixed lane indices throughout the 32-sample butterfly.
+    private static func butterfly32(_ values: inout [SIMD4<Float>], at start: Int) {
         var tile = SIMD32<Float>(
-            values[start][0], values[start][1], values[start + 1][0], values[start + 1][1],
-            values[start + 2][0], values[start + 2][1], values[start + 3][0], values[start + 3][1],
-            values[start + 4][0], values[start + 4][1], values[start + 5][0], values[start + 5][1],
-            values[start + 6][0], values[start + 6][1], values[start + 7][0], values[start + 7][1],
-            values[start + 8][0], values[start + 8][1], values[start + 9][0], values[start + 9][1],
-            values[start + 10][0], values[start + 10][1], values[start + 11][0], values[start + 11][1],
-            values[start + 12][0], values[start + 12][1], values[start + 13][0], values[start + 13][1],
-            values[start + 14][0], values[start + 14][1], values[start + 15][0], values[start + 15][1]
+            values[start][0], values[start][1], values[start][2], values[start][3],
+            values[start + 1][0], values[start + 1][1], values[start + 1][2], values[start + 1][3],
+            values[start + 2][0], values[start + 2][1], values[start + 2][2], values[start + 2][3],
+            values[start + 3][0], values[start + 3][1], values[start + 3][2], values[start + 3][3],
+            values[start + 4][0], values[start + 4][1], values[start + 4][2], values[start + 4][3],
+            values[start + 5][0], values[start + 5][1], values[start + 5][2], values[start + 5][3],
+            values[start + 6][0], values[start + 6][1], values[start + 6][2], values[start + 6][3],
+            values[start + 7][0], values[start + 7][1], values[start + 7][2], values[start + 7][3]
         )
         butterflyTile(&tile)
-        values[start] = SIMD2(tile[0], tile[1])
-        values[start + 1] = SIMD2(tile[2], tile[3])
-        values[start + 2] = SIMD2(tile[4], tile[5])
-        values[start + 3] = SIMD2(tile[6], tile[7])
-        values[start + 4] = SIMD2(tile[8], tile[9])
-        values[start + 5] = SIMD2(tile[10], tile[11])
-        values[start + 6] = SIMD2(tile[12], tile[13])
-        values[start + 7] = SIMD2(tile[14], tile[15])
-        values[start + 8] = SIMD2(tile[16], tile[17])
-        values[start + 9] = SIMD2(tile[18], tile[19])
-        values[start + 10] = SIMD2(tile[20], tile[21])
-        values[start + 11] = SIMD2(tile[22], tile[23])
-        values[start + 12] = SIMD2(tile[24], tile[25])
-        values[start + 13] = SIMD2(tile[26], tile[27])
-        values[start + 14] = SIMD2(tile[28], tile[29])
-        values[start + 15] = SIMD2(tile[30], tile[31])
+        values[start] = SIMD4(tile[0], tile[1], tile[2], tile[3])
+        values[start + 1] = SIMD4(tile[4], tile[5], tile[6], tile[7])
+        values[start + 2] = SIMD4(tile[8], tile[9], tile[10], tile[11])
+        values[start + 3] = SIMD4(tile[12], tile[13], tile[14], tile[15])
+        values[start + 4] = SIMD4(tile[16], tile[17], tile[18], tile[19])
+        values[start + 5] = SIMD4(tile[20], tile[21], tile[22], tile[23])
+        values[start + 6] = SIMD4(tile[24], tile[25], tile[26], tile[27])
+        values[start + 7] = SIMD4(tile[28], tile[29], tile[30], tile[31])
     }
 
-    private func butterflies(_ values: inout [SIMD2<Float>]) {
-        let half = size / 4
-        let stages = size.trailingZeroBitCount - 5
-        for stage in 0..<(stages - 1) {
+    private func butterflies(_ values: inout [SIMD4<Float>]) {
+        let half = size / 8
+        for (stage, rotations) in stageRotations.enumerated() {
             let count = half >> stage
-            let pairs = count / 2
-            let trigStep = 4 << stage
-            for start in stride(from: half, to: size / 2, by: count) {
-                var trigIndex = 0
-                for index in stride(from: start + pairs - 1, through: start, by: -1) {
-                    let upper = index + pairs
+            let halfGroup = count / 2
+            for start in stride(from: half, to: size / 4, by: count) {
+                for (offset, rotation) in rotations.enumerated() {
+                    let index = start + halfGroup - 1 - offset
+                    let upper = index + halfGroup
                     let high = values[upper]
                     let low = values[index]
                     let delta = high - low
-                    let cosine = trig[trigIndex]
-                    let sine = trig[trigIndex + 1]
+                    let real = SIMD4(delta[0], delta[0], delta[2], delta[2])
+                    let imaginary = SIMD4(delta[1], delta[1], delta[3], delta[3])
                     values[upper] = high + low
-                    values[index] = SIMD2(delta[1] * sine + delta[0] * cosine,
-                                          delta[1] * cosine - delta[0] * sine)
-                    trigIndex += trigStep
+                    values[index] = rotation.sineCosine * imaginary + rotation.cosineMinusSine * real
                 }
             }
         }
-        for start in stride(from: half, to: size / 2, by: 16) {
+        for start in stride(from: half, to: size / 4, by: 8) {
             Self.butterfly32(&values, at: start)
         }
     }
 
     @inline(__always)
-    private func pair(_ values: [SIMD2<Float>], at index: Int) -> SIMD2<Float> {
-        let offset = index >> 1
+    private func pair(_ values: [SIMD4<Float>], at index: Int) -> SIMD2<Float> {
+        let offset = index >> 2
         let first = values[offset]
-        if index & 1 == 0 { return first }
-        return SIMD2(first[1], values[offset + 1][0])
-    }
-
-    private func reverseBits(_ values: inout [SIMD2<Float>]) {
-        let half = size / 4
-        for index in 0..<(size / 8) {
-            let a = pair(values, at: 2 * half + bitReversal[2 * index])
-            let b = pair(values, at: 2 * half + bitReversal[2 * index + 1])
-            let t = size + 2 * index
-            let r0 = a[1] - b[1]
-            let r1 = a[0] + b[0]
-            let r2 = r1 * trig[t] + r0 * trig[t + 1]
-            let r3 = r1 * trig[t + 1] - r0 * trig[t]
-            let average0 = (a[1] + b[1]) * 0.5
-            let average1 = (a[0] - b[0]) * 0.5
-            let reverse = half - (index & ~1) - 2 + (1 - (index & 1))
-            values[index] = SIMD2(average0 + r2, average1 + r3)
-            values[reverse] = SIMD2(average0 - r2, r3 - average1)
+        switch index & 3 {
+        case 0: return first.lowHalf
+        case 1: return SIMD2(first[1], first[2])
+        case 2: return first.highHalf
+        default: return SIMD2(first[3], values[offset + 1][0])
         }
     }
 
-    func inverseWork(_ input: [Float]) -> [SIMD2<Float>] {
+    @inline(__always)
+    private func reversePair(_ values: [SIMD4<Float>], at index: Int)
+        -> (forward: SIMD2<Float>, reverse: SIMD2<Float>) {
+        let half = size / 2
+        let a = pair(values, at: half + bitReversal[2 * index])
+        let b = pair(values, at: half + bitReversal[2 * index + 1])
+        let t = size + 2 * index
+        let r0 = a[1] - b[1]
+        let r1 = a[0] + b[0]
+        let r2 = r1 * trig[t] + r0 * trig[t + 1]
+        let r3 = r1 * trig[t + 1] - r0 * trig[t]
+        let average0 = (a[1] + b[1]) * 0.5
+        let average1 = (a[0] - b[0]) * 0.5
+        return (SIMD2(average0 + r2, average1 + r3), SIMD2(average0 - r2, r3 - average1))
+    }
+
+    private func reverseBits(_ values: inout [SIMD4<Float>]) {
+        let half = size / 8
+        for index in 0..<(half / 2) {
+            let a = reversePair(values, at: 2 * index)
+            let b = reversePair(values, at: 2 * index + 1)
+            values[index] = SIMD4(lowHalf: a.forward, highHalf: b.forward)
+            values[half - 1 - index] = SIMD4(lowHalf: b.reverse, highHalf: a.reverse)
+        }
+    }
+
+    func inverseWork(_ input: [Float]) -> [SIMD4<Float>] {
         let half = size / 2
         let quarter = size / 4
         let threeQuarters = half + quarter
-        var work = [SIMD2<Float>](repeating: .zero, count: half)
+        var work = [SIMD4<Float>](repeating: .zero, count: quarter)
         for index in 0..<(size / 16) {
             let i = half - 7 - 8 * index
-            let o = threeQuarters / 2 - 2 - 2 * index
+            let o = threeQuarters / 4 - 1 - index
             let t = quarter + 4 * index
-            work[o] = SIMD2(-input[i + 2] * trig[t + 3] - input[i] * trig[t + 2],
-                            input[i] * trig[t + 3] - input[i + 2] * trig[t + 2])
-            work[o + 1] = SIMD2(-input[i + 6] * trig[t + 1] - input[i + 4] * trig[t],
-                                input[i + 4] * trig[t + 1] - input[i + 6] * trig[t])
+            work[o] = SIMD4(-input[i + 2] * trig[t + 3] - input[i] * trig[t + 2],
+                            input[i] * trig[t + 3] - input[i + 2] * trig[t + 2],
+                            -input[i + 6] * trig[t + 1] - input[i + 4] * trig[t],
+                            input[i + 4] * trig[t + 1] - input[i + 6] * trig[t])
 
             let evenInput = i - 1
-            let evenOutput = threeQuarters / 2 + 2 * index
+            let evenOutput = threeQuarters / 4 + index
             let evenTrig = quarter - 4 - 4 * index
-            work[evenOutput] = SIMD2(input[evenInput + 4] * trig[evenTrig + 3] + input[evenInput + 6] * trig[evenTrig + 2],
-                                    input[evenInput + 4] * trig[evenTrig + 2] - input[evenInput + 6] * trig[evenTrig + 3])
-            work[evenOutput + 1] = SIMD2(input[evenInput] * trig[evenTrig + 1] + input[evenInput + 2] * trig[evenTrig],
-                                        input[evenInput] * trig[evenTrig] - input[evenInput + 2] * trig[evenTrig + 1])
+            work[evenOutput] = SIMD4(
+                input[evenInput + 4] * trig[evenTrig + 3] + input[evenInput + 6] * trig[evenTrig + 2],
+                input[evenInput + 4] * trig[evenTrig + 2] - input[evenInput + 6] * trig[evenTrig + 3],
+                input[evenInput] * trig[evenTrig + 1] + input[evenInput + 2] * trig[evenTrig],
+                input[evenInput] * trig[evenTrig] - input[evenInput + 2] * trig[evenTrig + 1]
+            )
         }
         butterflies(&work)
         reverseBits(&work)
@@ -257,7 +277,7 @@ struct MDCTPlan {
         let work = inverseWork(input)
         var output = [Float](repeating: 0, count: size)
         for index in 0..<quarter {
-            let rotated = inverseRotation(work[index], at: index)
+            let rotated = inverseRotation(pair(work, at: 2 * index), at: index)
             output[quarter - 1 - index] = rotated.first
             output[quarter + index] = -rotated.first
             output[threeQuarters - 1 - index] = rotated.second
@@ -266,47 +286,55 @@ struct MDCTPlan {
         return output
     }
 
+    @inline(__always)
+    private func forwardRotation(_ r0: Float, _ r1: Float, at t: Int) -> SIMD2<Float> {
+        SIMD2(r1 * trig[t + 1] + r0 * trig[t], r1 * trig[t] - r0 * trig[t + 1])
+    }
+
     func forward(_ input: [Float]) -> [Float] {
         let half = size / 2
         let quarter = size / 4
         let eighth = size / 8
-        var work = [SIMD2<Float>](repeating: .zero, count: half)
+        var work = [SIMD4<Float>](repeating: .zero, count: quarter)
         var left = half + quarter
         var right = left + 1
-        for i in stride(from: 0, to: eighth, by: 2) {
+        for i in stride(from: 0, to: eighth, by: 4) {
             left -= 4
-            let r0 = input[left + 2] + input[right]
-            let r1 = input[left] + input[right + 2]
             let t = half - i - 2
-            work[quarter + i / 2] = SIMD2(r1 * trig[t + 1] + r0 * trig[t], r1 * trig[t] - r0 * trig[t + 1])
-            right += 4
+            let a = forwardRotation(input[left + 2] + input[right], input[left] + input[right + 2], at: t)
+            let b = forwardRotation(input[left - 2] + input[right + 4], input[left - 4] + input[right + 6], at: t - 2)
+            work[eighth + i / 4] = SIMD4(lowHalf: a, highHalf: b)
+            left -= 4
+            right += 8
         }
 
         right = 1
-        for i in stride(from: eighth, to: half - eighth, by: 2) {
+        for i in stride(from: eighth, to: half - eighth, by: 4) {
             left -= 4
-            let r0 = input[left + 2] - input[right]
-            let r1 = input[left] - input[right + 2]
             let t = half - i - 2
-            work[quarter + i / 2] = SIMD2(r1 * trig[t + 1] + r0 * trig[t], r1 * trig[t] - r0 * trig[t + 1])
-            right += 4
+            let a = forwardRotation(input[left + 2] - input[right], input[left] - input[right + 2], at: t)
+            let b = forwardRotation(input[left - 2] - input[right + 4], input[left - 4] - input[right + 6], at: t - 2)
+            work[eighth + i / 4] = SIMD4(lowHalf: a, highHalf: b)
+            left -= 4
+            right += 8
         }
 
         left = size
-        for i in stride(from: half - eighth, to: half, by: 2) {
+        for i in stride(from: half - eighth, to: half, by: 4) {
             left -= 4
-            let r0 = -input[left + 2] - input[right]
-            let r1 = -input[left] - input[right + 2]
             let t = half - i - 2
-            work[quarter + i / 2] = SIMD2(r1 * trig[t + 1] + r0 * trig[t], r1 * trig[t] - r0 * trig[t + 1])
-            right += 4
+            let a = forwardRotation(-input[left + 2] - input[right], -input[left] - input[right + 2], at: t)
+            let b = forwardRotation(-input[left - 2] - input[right + 4], -input[left - 4] - input[right + 6], at: t - 2)
+            work[eighth + i / 4] = SIMD4(lowHalf: a, highHalf: b)
+            left -= 4
+            right += 8
         }
         butterflies(&work)
         reverseBits(&work)
 
         var output = [Float](repeating: 0, count: half)
         for i in 0..<quarter {
-            let pair = work[i]
+            let pair = pair(work, at: 2 * i)
             let cosine = trig[half + 2 * i]
             let sine = trig[half + 2 * i + 1]
             output[i] = (pair[0] * cosine + pair[1] * sine) * scale

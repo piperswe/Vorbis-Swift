@@ -261,13 +261,14 @@ private struct RegionStorage: Sendable {
         }
     }
 
-    mutating func writeInverseMDCT(_ work: [SIMD2<Float>], plan: MDCTPlan, at start: Int) {
+    mutating func writeInverseMDCT(_ work: [SIMD4<Float>], plan: MDCTPlan, at start: Int) {
         let base = start >> 3
         let quarterWords = plan.size / 8
         for pair in 0..<quarterWords {
             let index = 2 * pair
-            let a = plan.inverseRotation(work[index], at: index)
-            let b = plan.inverseRotation(work[index + 1], at: index + 1)
+            let values = work[pair]
+            let a = plan.inverseRotation(values.lowHalf, at: index)
+            let b = plan.inverseRotation(values.highHalf, at: index + 1)
             let mirror = quarterWords - 1 - pair
             // The inverse MDCT produces two mirrored pairs of quarters.
             words[base + mirror] = UInt64(b.first.bitPattern) | UInt64(a.first.bitPattern) << 32
