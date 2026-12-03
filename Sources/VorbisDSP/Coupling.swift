@@ -1,6 +1,13 @@
 // Adapted from Xiph.Org libvorbis 1.3.7 lib/psy.c. See LICENSE.
 
 private struct ChannelCoupling {
+    private struct Bin {
+        var floor: Float
+        var raw: Float = 0
+        var power: Float = 0
+        var lossless = false
+    }
+
     private static let thresholds: [Float] = [0, 0.5, 1, 1.5, 2.5, 4.5, 8.5, 16.5, 9e10]
     private static let limitedThresholds: [Float] = [0, 0.5, 1, 1.5, 2, 2.5, 4.5, 8.5, 9e10]
 
@@ -55,10 +62,7 @@ private struct ChannelCoupling {
 
     func quantize(_ mdct: [Float], to output: inout [Int32], active: inout [Int32]) throws {
         let originalActivity = active
-        var floor = [Float](repeating: 0, count: channels * partition)
-        var raw = floor
-        var quantized = floor
-        var flags = [Bool](repeating: false, count: channels * partition)
+        var bins = [Bin](repeating: Bin(floor: 0), count: channels * partition)
         var candidates: [Int] = []
         candidates.reserveCapacity(partition)
 
@@ -76,23 +80,15 @@ private struct ChannelCoupling {
                         let gain = floorGains[floorIndex]
                         let power = coefficient * coefficient
                         let point = start + index >= pointLimit ? afterPoint : beforePoint
-                        let bin = scratch + index
                         let ratio = Float(Double(abs(coefficient)) / Double(gain))
-                        flags[bin] = !(ratio < point)
-                        quantized[bin] = power
-                        raw[bin] = coefficient < 0 ? -power : power
-                        floor[bin] = gain * gain
+                        bins[scratch + index] = Bin(floor: gain * gain, raw: coefficient < 0 ? -power : power,
+                                                    power: power, lossless: !(ratio < point))
                     }
                     normalize(start: start, length: length, scratch: scratch, firstBin: firstBin,
-                              raw: raw, quantized: &quantized, floor: floor, flags: nil,
-                              output: &output, candidates: &candidates)
+                              bins: &bins, coupled: false, output: &output, candidates: &candidates)
                 } else {
                     for index in 0..<length {
-                        let bin = scratch + index
-                        floor[bin] = 1e-10
-                        raw[bin] = 0
-                        quantized[bin] = 0
-                        flags[bin] = false
+                        bins[scratch + index] = Bin(floor: 1e-10)
                         output[firstBin + index] = 0
                     }
                 }
@@ -106,14 +102,16 @@ private struct ChannelCoupling {
                 let magnitudeScratch = magnitude * partition
                 let angleScratch = angle * partition
                 for index in 0..<length {
-                    let m = magnitudeScratch + index
-                    let a = angleScratch + index
+                    let magnitudeIndex = magnitudeScratch + index
+                    let angleIndex = angleScratch + index
+                    var m = bins[magnitudeIndex]
+                    var a = bins[angleIndex]
                     if start + index < lowpass {
-                        if flags[m] || flags[a] {
-                            raw[m] = abs(raw[m]) + abs(raw[a])
-                            quantized[m] += quantized[a]
-                            flags[m] = true
-                            flags[a] = true
+                        if m.lossless || a.lossless {
+                            m.raw = abs(m.raw) + abs(a.raw)
+                            m.power += a.power
+                            m.lossless = true
+                            a.lossless = true
 
                             let mBin = magnitudeBin + index
                             let aBin = angleBin + index
@@ -134,26 +132,27 @@ private struct ChannelCoupling {
                             }
                         } else {
                             if start + index < pointLimit {
-                                raw[m] += raw[a]
-                                quantized[m] = abs(raw[m])
+                                m.raw += a.raw
+                                m.power = abs(m.raw)
                             } else {
-                                let energy = abs(raw[m]) + abs(raw[a])
-                                raw[m] = raw[m] + raw[a] < 0 ? -energy : energy
-                                quantized[m] = energy
+                                let energy = abs(m.raw) + abs(a.raw)
+                                m.raw = m.raw + a.raw < 0 ? -energy : energy
+                                m.power = energy
                             }
-                            raw[a] = 0
-                            quantized[a] = 0
-                            flags[a] = true
+                            a.raw = 0
+                            a.power = 0
+                            a.lossless = true
                             output[angleBin + index] = 0
                         }
                     }
-                    let combined = floor[m] + floor[a]
-                    floor[m] = combined
-                    floor[a] = combined
+                    let combined = m.floor + a.floor
+                    m.floor = combined
+                    a.floor = combined
+                    bins[magnitudeIndex] = m
+                    bins[angleIndex] = a
                 }
                 normalize(start: start, length: length, scratch: magnitudeScratch, firstBin: magnitudeBin,
-                          raw: raw, quantized: &quantized, floor: floor, flags: flags,
-                          output: &output, candidates: &candidates)
+                          bins: &bins, coupled: true, output: &output, candidates: &candidates)
             }
         }
 
@@ -165,24 +164,24 @@ private struct ChannelCoupling {
     }
 
     private func normalize(start: Int, length: Int, scratch: Int, firstBin: Int,
-                           raw: [Float], quantized: inout [Float], floor: [Float],
-                           flags: [Bool]?, output: inout [Int32], candidates: inout [Int]) {
+                           bins: inout [Bin], coupled: Bool, output: inout [Int32], candidates: inout [Int]) {
         let firstNormalized = normalStart.map { min(length, $0 - start) } ?? length
         candidates.removeAll(keepingCapacity: true)
         var energy: Float = 0
         for index in 0..<length {
-            let bin = scratch + index
-            if flags?[bin] == true { continue }
-            let ratio = quantized[bin] / floor[bin]
-            if index >= firstNormalized && ratio < 0.25 && (flags == nil || start + index >= pointLimit) {
+            let binIndex = scratch + index
+            let bin = bins[binIndex]
+            if coupled && bin.lossless { continue }
+            let ratio = bin.power / bin.floor
+            if index >= firstNormalized && ratio < 0.25 && (!coupled || start + index >= pointLimit) {
                 energy += ratio
                 candidates.append(index)
             } else {
                 let magnitude = Double(ratio).squareRoot().rounded(.toNearestOrEven)
-                let value = Int32(exactly: raw[bin] < 0 ? -magnitude : magnitude) ?? .min
+                let value = Int32(exactly: bin.raw < 0 ? -magnitude : magnitude) ?? .min
                 output[firstBin + index] = value
                 if index >= firstNormalized {
-                    quantized[bin] = Float(value &* value) * floor[bin]
+                    bins[binIndex].power = Float(value &* value) * bin.floor
                 }
             }
         }
@@ -193,7 +192,7 @@ private struct ChannelCoupling {
             var selected: Int? = nil
             if Double(energy) >= threshold {
                 var strongest = first
-                for index in candidates.dropFirst() where quantized[scratch + index] > quantized[scratch + strongest] {
+                for index in candidates.dropFirst() where bins[scratch + index].power > bins[scratch + strongest].power {
                     strongest = index
                 }
                 selected = strongest
@@ -201,26 +200,26 @@ private struct ChannelCoupling {
             for index in candidates {
                 let bin = scratch + index
                 if index == selected {
-                    output[firstBin + index] = raw[bin].sign == .minus ? -1 : 1
-                    quantized[bin] = floor[bin]
+                    output[firstBin + index] = bins[bin].raw.sign == .minus ? -1 : 1
+                    bins[bin].power = bins[bin].floor
                 } else {
                     output[firstBin + index] = 0
-                    quantized[bin] = 0
+                    bins[bin].power = 0
                 }
             }
             return
         }
 
-        candidates.sort { quantized[scratch + $0] > quantized[scratch + $1] }
+        candidates.sort { bins[scratch + $0].power > bins[scratch + $1].power }
         for index in candidates {
             let bin = scratch + index
             if Double(energy) >= threshold {
-                output[firstBin + index] = raw[bin].sign == .minus ? -1 : 1
+                output[firstBin + index] = bins[bin].raw.sign == .minus ? -1 : 1
                 energy -= 1
-                quantized[bin] = floor[bin]
+                bins[bin].power = bins[bin].floor
             } else {
                 output[firstBin + index] = 0
-                quantized[bin] = 0
+                bins[bin].power = 0
             }
         }
     }
