@@ -197,10 +197,10 @@ extension NativeBridge {
                      signed: Int32, link: Int, filter: NativeFilter? = nil, parameter: Int = 0) throws -> Int {
         guard let output = nativePointer(output, UInt8.self), count >= 0, word == 1 || word == 2 else { return -131 }
         let entry = try record(host, as: .file)
-        let bytes = try kernel.allocate(Int64(count))
-        defer { kernel.release(bytes) }
-        let bitstream = try kernel.allocate(4)
-        defer { kernel.release(bitstream) }
+        let scratch = try kernel.acquireIntegerPCMOutput(count: Int64(count))
+        defer { kernel.releaseIntegerPCMOutput(scratch) }
+        let bytes = scratch.data
+        let bitstream = scratch.link
         var token: Int64 = 0
         defer { if token != 0 { kernel.releaseFilter(token) } }
         if let filter {

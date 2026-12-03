@@ -185,7 +185,8 @@ public final class VorbisFile {
         // One read can return at most a single Vorbis block.
         let count = min(requested, 8192 * 255 * 2)
         return try fileOperation {
-            let buffer = try Record(kernel, Int64(count)), link = try Record(kernel, 4)
+            let output = try kernel.acquireIntegerPCMOutput(count: Int64(count))
+            defer { kernel.releaseIntegerPCMOutput(output) }
             let word: Int32, sign: Int32, big: Int32
             switch format {
             case .eightBit(let signed): (word, sign, big) = (1, signed ? 1 : 0, 0)
@@ -203,12 +204,12 @@ public final class VorbisFile {
                     return output
                 }
                 defer { kernel.releaseFilter(token) }
-                n = try kernel.port_ov_read_filter(record.addr, buffer.addr, count, big, word, sign, link.addr, -5, token)
+                n = try kernel.port_ov_read_filter(record.addr, output.data, count, big, word, sign, output.link, -5, token)
             } else {
-                n = try kernel.port_ov_read(record.addr, buffer.addr, count, big, word, sign, link.addr)
+                n = try kernel.port_ov_read(record.addr, output.data, count, big, word, sign, output.link)
             }
             guard try valid(n) > 0 else { return nil }
-            return try (kernel.bytes(at: buffer.addr, count: Int(n)), Int(link.get(Int32.self)))
+            return try (kernel.bytes(at: output.data, count: Int(n)), Int(kernel.load(output.link, Int32.self)))
         }
     }
 

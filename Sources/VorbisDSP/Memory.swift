@@ -353,6 +353,12 @@ private struct MemoryRegion {
     }
 }
 
+@_spi(Port) public struct IntegerPCMOutputBuffer {
+    public let link: Int64
+    public var data: Int64 { link + 8 }
+    fileprivate let capacity: Int64
+}
+
 /// The upper bits identify an owned allocation and the lower bits encode its byte offset.
 @_spi(Port) public final class Kernel {
     // Center the byte offset so reference code can form a temporary address
@@ -373,6 +379,7 @@ private struct MemoryRegion {
     private var arena = RegionStorage(count: 0)
     private var freedBlocks: [Int: [Int]] = [:]
     private var activeWords = 0
+    private var integerPCMOutput: IntegerPCMOutputBuffer?
 
     var residueEncodingBooks: [Int64: ResidueEncodingBook] = [:]
     var residueForwardPaths: [Int64: ResidueForwardPath] = [:]
@@ -400,6 +407,10 @@ private struct MemoryRegion {
     public func allocate(_ count: Int64) throws -> Int64 {
         // Keep malformed setup packets from requesting unbounded zero-filled allocations.
         let byteLimit: Int64 = 1 << 28
+        if count > byteLimit - allocatedBytes, let cached = integerPCMOutput {
+            integerPCMOutput = nil
+            release(cached.link)
+        }
         guard let length = Int(exactly: count), count >= 0, count <= byteLimit - allocatedBytes else {
             throw KernelFault.invalidSize
         }
@@ -422,6 +433,25 @@ private struct MemoryRegion {
         }
         allocatedBytes += count
         return (Int64(id) << 32) | Int64(Self.offsetOrigin)
+    }
+
+    @_spi(Port) public func acquireIntegerPCMOutput(count: Int64) throws -> IntegerPCMOutputBuffer {
+        guard count >= 0, count <= Int64.max - 8 else { throw KernelFault.invalidSize }
+        if let cached = integerPCMOutput {
+            // Take ownership for the duration of the read, including callbacks.
+            integerPCMOutput = nil
+            if cached.capacity >= count { return cached }
+            release(cached.link)
+        }
+        return IntegerPCMOutputBuffer(link: try allocate(count + 8), capacity: count)
+    }
+
+    @_spi(Port) public func releaseIntegerPCMOutput(_ output: IntegerPCMOutputBuffer) {
+        if output.capacity <= 8_192, integerPCMOutput == nil {
+            integerPCMOutput = output
+        } else {
+            release(output.link)
+        }
     }
 
     private func makeRegion(id: Int32, count: Int) throws -> MemoryRegion {

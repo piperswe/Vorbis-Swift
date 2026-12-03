@@ -5,6 +5,30 @@ import Vorbis
 @_spi(Port) @testable import VorbisDSP
 
 final class MemorySafetyTests: XCTestCase {
+    func testIntegerPCMOutputReusesStorageAcrossReadsWithoutAliasing() throws {
+        let kernel = Kernel()
+        let original = try kernel.acquireIntegerPCMOutput(count: 512)
+        kernel.releaseIntegerPCMOutput(original)
+
+        let outer = try kernel.acquireIntegerPCMOutput(count: 300)
+        XCTAssertEqual(outer.data, original.data)
+        try kernel.store(outer.link, Int32(3))
+        try kernel.store(outer.data + 299, UInt8(192))
+        let inner = try kernel.acquireIntegerPCMOutput(count: 300)
+        XCTAssertNotEqual(inner.data, outer.data)
+        try kernel.store(inner.link, Int32(4))
+        try kernel.store(inner.data + 299, UInt8(10))
+        XCTAssertEqual(try kernel.load(outer.link, Int32.self), 3)
+        XCTAssertEqual(try kernel.load(outer.data + 299, UInt8.self), 192)
+        kernel.releaseIntegerPCMOutput(inner)
+        kernel.releaseIntegerPCMOutput(outer)
+
+        let grown = try kernel.acquireIntegerPCMOutput(count: 1024)
+        XCTAssertGreaterThanOrEqual(try kernel.bufferSize(grown.data), 1024)
+        XCTAssertThrowsError(try kernel.load(inner.data, UInt8.self))
+        kernel.releaseIntegerPCMOutput(grown)
+    }
+
     func testDecodedFloorGainRunsMatchLinearInterpolation() {
         let gains = (1...256).map { Float($0) / 256 }
         let start = 3
