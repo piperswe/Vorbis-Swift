@@ -5,6 +5,16 @@ import Vorbis
 @_spi(Port) @testable import VorbisDSP
 
 final class MemorySafetyTests: XCTestCase {
+    func testLinearPredictionPreservesAliasedCoefficientWrites() throws {
+        let kernel = Kernel()
+        let coefficientsAndOutput = try kernel.allocate(12)
+        let prime = try kernel.allocate(4)
+        try kernel.writeFloats([0.5, 0, 0], at: coefficientsAndOutput)
+        try kernel.writeFloats([2], at: prime)
+        try kernel.port_vorbis_lpc_predict(coefficientsAndOutput, prime, 1, coefficientsAndOutput, 3)
+        XCTAssertEqual(try kernel.floats(at: coefficientsAndOutput, count: 3), [-1, -1, -1])
+    }
+
     func testSparseMappedCodebookPreservesVectorOrderAndPacketPosition() throws {
         let kernel = Kernel()
         let writer = OggBitWriter()
