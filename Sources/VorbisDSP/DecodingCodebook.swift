@@ -102,7 +102,7 @@ extension Kernel {
             let index = Int(UInt32(bitPattern: try port_bitreverse(Int32(bitPattern: word))))
             if prefixes[index] != 0 { continue }
             while low + 1 < words.count, words[low + 1].bits <= word { low += 1 }
-            while high < words.count, word >= words[high].bits & mask { high += 1 }
+            while high < words.count, word >= (words[high].bits & mask) { high += 1 }
             let bounds = (min(0x7fff, low) << 15) | min(0x7fff, words.count - high)
             prefixes[index] = Int32(bitPattern: 0x8000_0000 | UInt32(bounds))
         }

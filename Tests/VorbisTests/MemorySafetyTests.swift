@@ -5,6 +5,50 @@ import Vorbis
 @_spi(Port) @testable import VorbisDSP
 
 final class MemorySafetyTests: XCTestCase {
+    func testSparseMappedCodebookPreservesVectorOrderAndPacketPosition() throws {
+        let kernel = Kernel()
+        let writer = OggBitWriter()
+        XCTAssertTrue(writer.write(0x564342, bits: 24))
+        XCTAssertTrue(writer.write(2, bits: 16))
+        XCTAssertTrue(writer.write(4, bits: 24))
+        XCTAssertTrue(writer.write(0, bits: 1))
+        XCTAssertTrue(writer.write(1, bits: 1))
+        for length in [UInt32(2), 1, 2] {
+            XCTAssertTrue(writer.write(1, bits: 1))
+            XCTAssertTrue(writer.write(length - 1, bits: 5))
+        }
+        XCTAssertTrue(writer.write(0, bits: 1))
+        XCTAssertTrue(writer.write(2, bits: 4))
+        let minimum = UInt32(truncatingIfNeeded: try kernel.port__float32_pack(2))
+        let delta = UInt32(truncatingIfNeeded: try kernel.port__float32_pack(1))
+        XCTAssertTrue(writer.write(minimum, bits: 32))
+        XCTAssertTrue(writer.write(delta, bits: 32))
+        XCTAssertTrue(writer.write(3, bits: 4))
+        XCTAssertTrue(writer.write(1, bits: 1))
+        for quantized in UInt32(1)...8 { XCTAssertTrue(writer.write(quantized, bits: 4)) }
+        XCTAssertTrue(writer.write(21, bits: 5))
+
+        let bytes = writer.bytes
+        let packet = try kernel.allocate(Int64(bytes.count))
+        let reader = try kernel.allocate(40)
+        try kernel.write(bytes, at: packet)
+        try kernel.port_oggpack_readinit(reader, packet, Int32(bytes.count))
+        let definition = try kernel.port_vorbis_staticbook_unpack(reader)
+        XCTAssertNotEqual(definition, 0)
+        defer { try? kernel.port_vorbis_staticbook_destroy(definition) }
+        XCTAssertEqual(try kernel.port_oggpack_read(reader, 5), 21)
+
+        let book = try kernel.allocate(96)
+        XCTAssertEqual(try kernel.initializeDecodingCodebook(book, definition), 0)
+        defer { try? kernel.port_vorbis_book_clear(book) }
+        let indices = try kernel.load(book + 48, Int64.self)
+        let lengths = try kernel.load(book + 56, Int64.self)
+        let values = try kernel.load(book + 32, Int64.self)
+        XCTAssertEqual(try kernel.int32s(at: indices, count: 3), [0, 2, 1])
+        XCTAssertEqual(try kernel.bytes(at: lengths, count: 3), [2, 2, 1])
+        XCTAssertEqual(try kernel.floats(at: values, count: 6), [3, 7, 7, 15, 5, 11])
+    }
+
     func testPacketWordsMatchOggBitReaderAcrossAlignmentAndEndOfInput() throws {
         let kernel = Kernel()
         let allocation = try kernel.allocate(20)
