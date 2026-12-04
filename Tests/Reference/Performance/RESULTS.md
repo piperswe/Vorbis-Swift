@@ -49,6 +49,13 @@ used 0.94× and 1.00× Xiph CPU in independent 13-round runs.
 | Mono packet decode | 2.15× |
 | Mono file decode | 2.26–2.29× |
 
+For active stereo encoding, the median per-round Swift-to-Xiph CPU
+ratios were 1.17× tonal and 1.31× transient in the first run and 1.14×
+and 1.32× in the repeat. The table uses each implementation's median
+CPU time. Both raw files show host load spikes, especially in the
+repeat. [First run](results/selected-encoder-stereo.txt) and
+[repeat](results/selected-encoder-stereo-repeat.txt).
+
 The two paused stereo encodes used 1.50× and 1.59× Xiph CPU.
 The short file decoder used 5.0% and 4.2% less paired CPU than
 `30cfcda` after the table-loading change. The per-round records
