@@ -517,6 +517,7 @@ extension Kernel {
     }
 
     func port__fetch_and_process_packet(_ v_vf: Int64, _ v_op_in: Int64, _ v_readp: Int32, _ v_spanp: Int32) throws -> Int32 {
+        var preparedReader: PacketBitReader?
         var v_add64: Int64 = 0
         var v_call: Int32 = 0
         var v_call10: Int32 = 0
@@ -596,7 +597,10 @@ extension Kernel {
                 let v_tobool: Bool = v_op_in_addr_1 != 0
                 v_op_in_addr_1_op = v_tobool ? v_op_in_addr_1 : v_op
                 let v_os: Int64 = try displaced(v_vf, 168)
-                v_call10 = try port_ogg_stream_packetout(v_os, v_op_in_addr_1_op)
+                let packet = try fileSynthesisPacketOut(v_os, v_op_in_addr_1_op,
+                                                         usesPrivateRecord: v_op_in_addr_1 == 0)
+                v_call10 = packet.status
+                preparedReader = packet.reader
                 let v_cmp11: Bool = v_call10 == -1
                 if v_cmp11 {
                     v_retval_0 = -3
@@ -619,7 +623,8 @@ extension Kernel {
                 v_value49 = try load(v_granulepos16, Int64.self)
                 let v_vb: Int64 = try displaced(v_vf, 720)
                 let v_vd: Int64 = try displaced(v_vf, 576)
-                let synthesis = try synthesizeFilePacket(state: v_vd, block: v_vb, packet: v_op_in_addr_1_op)
+                let synthesis = try synthesizeFilePacket(state: v_vd, block: v_vb, packet: v_op_in_addr_1_op,
+                                                         preparedReader: preparedReader)
                 if synthesis.pcmPending {
                     v_retval_0 = -129
                     block = 40

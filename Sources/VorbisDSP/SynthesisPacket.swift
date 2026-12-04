@@ -10,7 +10,8 @@ struct SynthesisModePlan {
 }
 
 extension Kernel {
-    func synthesizePacket(_ block: Int64, _ packet: Int64, mappings: Int64) throws -> Int32 {
+    func synthesizePacket(_ block: Int64, _ packet: Int64, mappings: Int64,
+                          preparedReader: PacketBitReader? = nil) throws -> Int32 {
         let dsp = block == 0 ? 0 : try load(displaced(block, 104), Int64.self)
         let backend = dsp == 0 ? 0 : try load(displaced(dsp, 136), Int64.self)
         let info = dsp == 0 ? 0 : try load(displaced(dsp, 8), Int64.self)
@@ -26,7 +27,7 @@ extension Kernel {
         let window: Int64
         let cached: SynthesisModePlan?
         do {
-            var reader = try packetReader(at: bytes, count: Int(count))
+            var reader = try preparedReader ?? packetReader(at: bytes, count: Int(count))
             // Publish the cursor before calling the mapping inverse that reads the body.
             defer { bitReaders[readerAddress] = OggReadState(reader: reader) }
             try store(displaced(readerAddress, 32), Int64(count))

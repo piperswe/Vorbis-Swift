@@ -24,11 +24,11 @@ extension Kernel {
         return try action()
     }
 
-    func synthesizeFilePacket(state: Int64, block: Int64, packet: Int64) throws
+    func synthesizeFilePacket(state: Int64, block: Int64, packet: Int64, preparedReader: PacketBitReader?) throws
         -> (status: Int32, pcmPending: Bool) {
         // File decoding consumes the transform before returning or invoking a callback.
         try withDeferredSynthesis(state, block: block) {
-            let status = try port_vorbis_synthesis(block, packet)
+            let status = try synthesizePacketWithReader(block, packet, preparedReader)
             guard status == 0 else { return (status, false) }
             guard try port_vorbis_synthesis_pcmout(state, 0) == 0 else {
                 if let deferred = deferredFileSynthesis { try materializeFileSynthesis(deferred) }

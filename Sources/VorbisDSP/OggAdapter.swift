@@ -167,14 +167,21 @@ extension Kernel {
         return state.stream.submit(page) ? 0 : -1
     }
 
-    private func nextPacket(_ p: Int64, _ destination: Int64, advance: Bool) throws -> Int32 {
-        guard let state = streams[p] else { return 0 }
+    private func nextPacket(_ p: Int64, _ destination: Int64, advance: Bool,
+                            prepareReader: Bool = false) throws -> (status: Int32, reader: PacketBitReader?) {
+        guard let state = streams[p] else { return (0, nil) }
         switch advance ? state.stream.nextPacket() : state.stream.peekPacket() {
         case .packet(let packet):
+            var reader: PacketBitReader?
             if destination != 0 {
                 release(state.packetBytes)
-                state.packetBytes = try allocate(Int64(packet.bytes.count))
-                try write(packet.bytes, at: state.packetBytes)
+                if prepareReader, packet.bytes.count <= 8192 {
+                    state.packetBytes = 0
+                    reader = PacketBitReader(bytes: packet.bytes)
+                } else {
+                    state.packetBytes = try allocate(Int64(packet.bytes.count))
+                    try write(packet.bytes, at: state.packetBytes)
+                }
                 try store(destination, state.packetBytes)
                 try store(destination + 8, Int64(packet.bytes.count))
                 try store(destination + 16, Int64(packet.isBeginning ? 1 : 0))
@@ -182,18 +189,24 @@ extension Kernel {
                 try store(destination + 32, packet.granulePosition)
                 try store(destination + 40, packet.number)
             }
-            return 1
-        case .gap: return -1
-        case .needMoreData: return 0
+            return (1, reader)
+        case .gap: return (-1, nil)
+        case .needMoreData: return (0, nil)
         }
     }
 
     func port_ogg_stream_packetout(_ p: Int64, _ destination: Int64) throws -> Int32 {
-        try nextPacket(p, destination, advance: true)
+        try nextPacket(p, destination, advance: true).status
     }
 
     func port_ogg_stream_packetpeek(_ p: Int64, _ destination: Int64) throws -> Int32 {
-        try nextPacket(p, destination, advance: false)
+        try nextPacket(p, destination, advance: false).status
+    }
+
+    func fileSynthesisPacketOut(_ stream: Int64, _ destination: Int64, usesPrivateRecord: Bool)
+        throws -> (status: Int32, reader: PacketBitReader?) {
+        // Only the private file record can omit the exported payload address.
+        try nextPacket(stream, destination, advance: true, prepareReader: usesPrivateRecord)
     }
 
     func port_ogg_page_granulepos(_ p: Int64) throws -> Int64 { try load(load(p, Int64.self) + 6, Int64.self) }

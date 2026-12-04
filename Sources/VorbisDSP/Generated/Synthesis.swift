@@ -75,6 +75,10 @@ extension Kernel {
         try synthesizePacket(v_vb, v_op, mappings: (tableBase + 25944))
     }
 
+    func synthesizePacketWithReader(_ v_vb: Int64, _ v_op: Int64, _ reader: PacketBitReader?) throws -> Int32 {
+        try synthesizePacket(v_vb, v_op, mappings: (tableBase + 25944), preparedReader: reader)
+    }
+
     @_spi(Port) public func port_vorbis_synthesis_halfrate(_ v_vi: Int64, _ v_flag: Int32) throws -> Int32 {
         var v_retval_0: Int32 = 0
         var v_value3: Int64 = 0

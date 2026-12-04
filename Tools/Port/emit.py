@@ -73,7 +73,14 @@ def emit(name, f):
     if name == 'vorbis_synthesis':
         table = next(i['args'][0] for _, block in f['blocks'] for i in block
                      if i['op'] == 'getelementptr' and i['args'][0].startswith('&'))
-        return lines + ['    try synthesizePacket(v_vb, v_op, mappings: ' + value(table) + ')', '}']
+        return lines + [
+            '    try synthesizePacket(v_vb, v_op, mappings: ' + value(table) + ')',
+            '}',
+            '',
+            'func synthesizePacketWithReader(_ v_vb: Int64, _ v_op: Int64, _ reader: PacketBitReader?) throws -> Int32 {',
+            '    try synthesizePacket(v_vb, v_op, mappings: ' + value(table) + ', preparedReader: reader)',
+            '}',
+        ]
     if name == 'vorbis_synthesis_pcmout':
         lines.append('    if v_pcm == 0, v_v >> 32 != 1 { return try pendingSynthesisSamples(v_v) }')
     if name == 'vorbis_synthesis_read':
@@ -136,6 +143,8 @@ def emit(name, f):
                     if origins[token[1:]][0] != b or i['op']=='phi': shared.add(token[1:])
     if name == 'mapping0_forward':
         lines.append('    var pendingNoise: (source: Int64, mask: [Float])?')
+    if name == '_fetch_and_process_packet':
+        lines.append('    var preparedReader: PacketBitReader?')
     spectrum_locals = {'add97', 'conv43', 'global_ampmax_1', 'inc', 'inc160',
                        'j_0', 'j_1', 'scale', 'temp', 'value225', 'value88'}
     for n in sorted(shared):
@@ -197,7 +206,8 @@ def emit(name, f):
                 indent + 'v_value49 = try load(v_granulepos16, Int64.self)',
                 indent + 'let v_vb: Int64 = try displaced(v_vf, 720)',
                 indent + 'let v_vd: Int64 = try displaced(v_vf, 576)',
-                indent + 'let synthesis = try synthesizeFilePacket(state: v_vd, block: v_vb, packet: v_op_in_addr_1_op)',
+                indent + 'let synthesis = try synthesizeFilePacket(state: v_vd, block: v_vb, packet: v_op_in_addr_1_op,',
+                indent + '                                         preparedReader: preparedReader)',
                 indent + 'if synthesis.pcmPending {',
                 indent + '    v_retval_0 = -129',
                 indent + '    block = ' + str(ids['return']),
@@ -252,6 +262,14 @@ def emit(name, f):
             return out+['block = '+str(ids[dest]),'continue']
         for i in instrs:
             op,t,a = i['op'],i['type'],i['args']
+            if name == '_fetch_and_process_packet' and b == 'while.body9' and i['id'] == 'call10':
+                lines.extend([
+                    indent + 'let packet = try fileSynthesisPacketOut(v_os, v_op_in_addr_1_op,',
+                    indent + '                                         usesPrivateRecord: v_op_in_addr_1 == 0)',
+                    indent + 'v_call10 = packet.status',
+                    indent + 'preparedReader = packet.reader',
+                ])
+                continue
             if name == '_fetch_and_process_packet' and b == 'if.end23' and (
                     i['id'] in ('vd24', 'vb25')
                     or (op == 'call' and a[-1] == '@vorbis_synthesis_blockin')):
