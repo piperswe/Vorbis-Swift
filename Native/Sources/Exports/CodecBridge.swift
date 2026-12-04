@@ -99,7 +99,9 @@ extension NativeBridge {
             result.pointee = entry.storage("synthesis").planes(samples)
             nativePointer(host, vorbis_dsp_state.self)?.pointee.pcmret = result.pointee
         }
-        try project(entry)
+        // PCM inspection only fills the plane list. The mutating DSP calls
+        // project its state, and lapout may update it as well.
+        if lap { try project(entry) }
         return count
     }
 
