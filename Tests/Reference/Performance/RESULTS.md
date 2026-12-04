@@ -70,6 +70,13 @@ silence ratios were 1.30× packet and 1.20× file. Mono silence used
 - [Silence decode](results/selected-silence-decode.txt)
 - [Mono decode](results/combined-aligned-setup-mono.txt)
 
+A separate 13-round run timed the shared `ov_read_float` fixture with
+Float32 PCM output to `/dev/null`. Selected Swift used 1.54–1.57× Xiph
+CPU for stereo, 1.88–1.96× for mono, and 1.25–1.26× for six-channel
+audio. [Stereo samples](results/selected-float32-stereo.txt),
+[mono samples](results/selected-float32-mono.txt), and
+[six-channel samples](results/selected-float32-surround.txt).
+
 ## Validation
 
 The selected source passed all 41 Swift 6.1.3 release tests,
