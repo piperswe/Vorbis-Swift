@@ -113,9 +113,12 @@ to 5.1 projection uses 90 kb/s Vorbis at 44.1 kHz and produces 512- and
 | Transient packet decode | -1.0% | -4.8% | 1.52–1.55× |
 | Transient file decode | -12.5% | -9.8% | 1.47–1.55× |
 
-Both runs use 13 rounds. The ordinary 5.1 comparisons at qualities 4 and
-10 changed from -2.8% to +1.4% paired. All 18 Float32 and PCM16 comparisons
-across the three corpora matched Xiph byte for byte.
+Both runs use 13 rounds. The initial ordinary 5.1 comparisons at
+qualities 4 and 10 changed by -2.8% to +1.4% paired versus `b263639`.
+Their repeat changed by -1.1% to +2.5% paired, with the largest increase
+on the quality-4 tonal packet decoder. The refined version used
+1.23–1.38× Xiph CPU on the quality-10 repeat. All 18 Float32 and PCM16
+comparisons across the three corpora matched Xiph byte for byte.
 
 The two-second managed replay used 25.55 ms packet and 34.82 ms file CPU
 on the refined build. Original Swift used 2,969.32 ms and 3,304.66 ms.
@@ -124,7 +127,8 @@ the original, combined, and refined Swift releases. The raw records
 show host-load variation, especially in the short file comparison.
 
 - [Managed 5.1 first run](results/checked-surround-managed-first.txt) and [repeat](results/checked-surround-managed-repeat.txt)
-- [Ordinary 5.1 comparison](results/checked-surround-quality4.txt) and [quality-10 comparison](results/checked-surround-quality10.txt)
+- [Quality-4 samples](results/checked-surround-quality4.txt) and [repeat](results/checked-surround-quality4-repeat.txt)
+- [Quality-10 samples](results/checked-surround-quality10.txt) and [repeat](results/checked-surround-quality10-repeat.txt)
 - [Managed input hashes](results/checked-surround-managed-hashes.txt) and [exact PCM checks](results/checked-surround-exact-pcm.txt)
 - [Short original-to-refined comparison](results/checked-surround-short-original.txt) and [exact PCM checks](results/checked-surround-short-exact.txt)
 
