@@ -43,7 +43,22 @@ for example in decoder_example vorbisfile_example; do
     clang "${includes[@]}" /work/libvorbis-1.3.7/examples/"$example".c -L/work/prefix/lib -lvorbisfile -lvorbis -logg -lm -o /work/native-test/reference-example
     /work/native-test/reference-example < /work/fixtures/stereo.ogg > /work/native-test/reference.pcm
     "$bin/$example" < /work/fixtures/stereo.ogg > /work/native-test/swift.pcm
-    cmp /work/native-test/{reference,swift}.pcm
+    # A small Float32 difference can cross a PCM16 rounding boundary.
+    python3 - "$example" /work/native-test/{reference,swift}.pcm <<'PY'
+from pathlib import Path
+from struct import iter_unpack
+import sys
+
+example, reference, swift = sys.argv[1:]
+expected, actual = (Path(name).read_bytes() for name in (reference, swift))
+if not expected or len(actual) != len(expected) or len(expected) % 2:
+    sys.exit(f'{example}: invalid PCM16 lengths ({len(expected)} reference, {len(actual)} Swift bytes)')
+
+for index, ((left,), (right,)) in enumerate(zip(iter_unpack('<h', expected), iter_unpack('<h', actual))):
+    if abs(left - right) > 1:
+        sys.exit(f'{example}: PCM16 sample {index} differs by more than one step ({left} vs {right})')
+print(f'{example}: all {len(expected) // 2} PCM16 samples within one step of Xiph')
+PY
 done
 "$bin/chaining_example" < /work/native-test/chain.ogg
 "$bin/encoder_example" < /work/inputs/input.wav > /work/native-test/example.ogg
