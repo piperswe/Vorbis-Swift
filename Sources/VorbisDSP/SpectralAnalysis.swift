@@ -14,6 +14,12 @@ private func analysisLevel(_ real: Float, _ imaginary: Float, scale: Float) -> F
     return Float(Double(scale + 0.5 * decibels(power)) + decibelCorrection)
 }
 
+struct SilentStereoAnalysis {
+    let coefficients: [Float]
+    let levels: [Float]
+    let peak: Float
+}
+
 extension Kernel {
     func analyzeChannel(_ block: Int64, _ backend: Int64, _ setup: Int64, _ size: Int32,
                         _ channel: Int32, _ workPlanes: Int64, _ mdctPlanes: Int64,
@@ -70,7 +76,7 @@ extension Kernel {
         let fft = try fftPlan(backend + 32 + current * 24)
         guard mdct.size == count, fft.size == count else { return nil }
 
-        func transformInput(_ pcm: Int64, offset: Int64) throws -> (samples: [Float], coefficients: [Float]) {
+        func prepareInput(_ pcm: Int64, offset: Int64) throws -> (samples: [Float], coefficientsAt: Int64) {
             let bytes = Int64(count) * 2
             let work = try port__vorbis_block_alloc(block, bytes)
             try store(displaced(workPlanes, offset), work)
@@ -78,17 +84,45 @@ extension Kernel {
             try store(displaced(mdctPlanes, offset), destination)
             let samples = try windowedAnalysisSamples(pcm, count: count, setup: setup, windows: backend + 8,
                                                       previous: previous, next: next)
-            let coefficients = mdct.forward(samples)
-            try writeFloats(coefficients, at: destination)
-            return (samples, coefficients)
+            return (samples, destination)
         }
 
-        let first = try transformInput(left, offset: 0)
-        let second = try transformInput(right, offset: 8)
-        let input = first.samples.indices.map { SIMD2(first.samples[$0], second.samples[$0]) }
-        let spectrum = fft.transformPaired(consume input)
+        let first = try prepareInput(left, offset: 0)
+        let second = try prepareInput(right, offset: 8)
         let half = count / 2
         let scale = Float(Double(decibels(4 / Float(count))) + decibelCorrection)
+        if first.samples.allSatisfy({ $0.bitPattern == 0 }),
+           second.samples.allSatisfy({ $0.bitPattern == 0 }) {
+            let silence: SilentStereoAnalysis
+            if let cached = silentStereoAnalysis[count] {
+                silence = cached
+            } else {
+                // Both transforms of positive zero contain only signed zeros.
+                let dc = Float(Double(scale + decibels(0)) + decibelCorrection)
+                let level = analysisLevel(0, 0, scale: scale)
+                let logMDCT = Float(Double(decibels(0)) + decibelCorrection)
+                var levels: [Float] = [dc]
+                levels.reserveCapacity(count)
+                levels.append(contentsOf: repeatElement(level, count: half - 1))
+                levels.append(contentsOf: repeatElement(logMDCT, count: half))
+                let peak = min(0, max(dc, level))
+                silence = SilentStereoAnalysis(coefficients: mdct.forward(first.samples), levels: levels, peak: peak)
+                silentStereoAnalysis[count] = silence
+            }
+            try writeFloats(silence.coefficients, at: first.coefficientsAt)
+            try writeFloats(silence.coefficients, at: second.coefficientsAt)
+            try writeFloats(silence.levels, at: left)
+            try store(localPeaks, silence.peak)
+            try writeFloats(silence.levels, at: right)
+            try store(displaced(localPeaks, 4), silence.peak)
+            return (silence.peak, silence.peak)
+        }
+        let leftCoefficients = mdct.forward(first.samples)
+        let rightCoefficients = mdct.forward(second.samples)
+        try writeFloats(leftCoefficients, at: first.coefficientsAt)
+        try writeFloats(rightCoefficients, at: second.coefficientsAt)
+        let input = first.samples.indices.map { SIMD2(first.samples[$0], second.samples[$0]) }
+        let spectrum = fft.transformPaired(consume input)
         let dcLeft = Float(Double(scale + decibels(spectrum[0].x)) + decibelCorrection)
         let dcRight = Float(Double(scale + decibels(spectrum[0].y)) + decibelCorrection)
         var leftPeak = dcLeft
@@ -110,8 +144,8 @@ extension Kernel {
             if rightLevel > rightPeak { rightPeak = rightLevel }
         }
         for bin in 0..<half {
-            leftLevels.append(Float(Double(decibels(first.coefficients[bin])) + decibelCorrection))
-            rightLevels.append(Float(Double(decibels(second.coefficients[bin])) + decibelCorrection))
+            leftLevels.append(Float(Double(decibels(leftCoefficients[bin])) + decibelCorrection))
+            rightLevels.append(Float(Double(decibels(rightCoefficients[bin])) + decibelCorrection))
         }
         if leftPeak > 0 { leftPeak = 0 }
         if rightPeak > 0 { rightPeak = 0 }

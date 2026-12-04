@@ -695,6 +695,7 @@ private struct MemoryRegion {
     var deferredFileSynthesis: DeferredFileSynthesis?
     var pcmWindows: [Int64: [Float]] = [:]
     var fftPlans: [Int: ForwardFFT] = [:]
+    var silentStereoAnalysis: [Int: SilentStereoAnalysis] = [:]
     var mdctPlans: [Int: MDCTPlan] = [:]
     var silentInverseWork: [Int: [SIMD4<Float>]] = [:]
     private var cachedSilentPCM: [Int: SilentInversePCM] = [:]
