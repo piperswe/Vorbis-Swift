@@ -5,8 +5,8 @@ struct ForwardFFT {
     let size: Int
     let trig: [Float]
 
-    func transform(_ input: [Float]) -> [Float] {
-        var source = input
+    func transform(_ input: consuming [Float]) -> [Float] {
+        var source = consume input
         var destination = [Float](repeating: 0, count: size)
         var groups = size
         var twiddle = size - 1

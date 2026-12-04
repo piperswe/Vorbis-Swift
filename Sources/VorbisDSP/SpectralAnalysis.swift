@@ -38,7 +38,8 @@ extension Kernel {
         let coefficients = mdctPlan.forward(samples)
         try writeFloats(coefficients, at: mdct)
 
-        var spectrum = fft.transform(samples)
+        // The FFT can reuse the input storage after the MDCT has read it.
+        var spectrum = fft.transform(consume samples)
         let scale = Float(Double(decibels(4 / Float(count))) + decibelCorrection)
         let dc = Float(Double(scale + decibels(spectrum[0])) + decibelCorrection)
         spectrum[0] = dc
