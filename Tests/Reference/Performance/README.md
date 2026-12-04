@@ -265,3 +265,7 @@ python3 "$performance/verify-float-release.py" "$reference/fixture" "$candidate/
 For the original-to-refined replay, set `-t 2`, keep only the tonal clip,
 and run three rounds with the original, combined, and refined Swift
 binaries in the same group as Xiph.
+
+For the shared-plan comparisons, use `29a496f` as `baseline` and
+`b129aeb` as `candidate`. The same driver runs the ordinary
+stereo and mono examples, managed 5.1, and the silence workloads above.

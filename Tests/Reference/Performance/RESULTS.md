@@ -158,3 +158,60 @@ to +1.1%.
 [stereo decode](results/checked-surround-final-stereo-decode.txt),
 [mono decode](results/checked-surround-final-mono-decode.txt), and
 [mono repeat](results/checked-surround-final-mono-repeat.txt).
+
+## Shared decoder setup
+
+The decoder now holds the immutable floor layout and the floor and
+residue plans by reference. This reduces repeated copying and retaining
+of the arrays they contain. The 13-round native comparisons use the
+same inputs and compare CPU times within each randomized round.
+
+| Stereo decode workload | First paired CPU change | Repeat paired CPU change | Refined Swift median CPU / Xiph |
+| --- | ---: | ---: | ---: |
+| Tonal packet decode | +0.2% | -2.6% | 1.63–1.67× |
+| Tonal file decode | -1.7% | -3.8% | 1.66–1.67× |
+| Transient packet decode | -3.5% | -3.6% | 1.66–1.71× |
+| Transient file decode | -1.2% | -6.2% | 1.65–1.74× |
+
+Changes compare with the checked 5.1 refinement. Mono changes ranged
+from -1.9% to +1.5% paired across two runs, using 2.08–2.41× Xiph CPU.
+The managed 5.1 repeat changed from -1.3% to +0.5% paired and used
+1.52–1.55× Xiph CPU. All 16 PCM16 comparisons with the previous build
+and all six full/paused/short encoded streams matched exactly.
+
+- [Stereo first run](results/shared-plans-stereo-first.txt) and [repeat](results/shared-plans-stereo-repeat.txt)
+- [Mono first run](results/shared-plans-mono-first.txt) and [repeat](results/shared-plans-mono-repeat.txt)
+- [Managed surround run](results/shared-plans-managed-surround.txt)
+- [Six encoded streams](results/shared-plans-exact-packets.txt) and [exact PCM checks](results/shared-plans-exact-pcm.txt)
+
+The shared-plan release repeated the sustained quiet workloads at 0.94×
+Xiph CPU for stereo encoding, 0.98× for 5.1 packet decoding, and 0.86× for
+5.1 file decoding. The stereo silence packets and both 5.1 PCM outputs
+matched byte for byte. Active stereo encode medians were 1.11× tonal and
+1.30× transient. [Quiet encode](results/shared-plans-silence-encode.txt),
+[quiet decode](results/shared-plans-silence-surround.txt),
+[exact quiet checks](results/shared-plans-silence-exact.txt), and
+[active encode](results/shared-plans-active-encode.txt).
+
+On the two-second managed 5.1 input, native packet and file CPU fell by
+about 99% from original Swift. Both PCM16 outputs matched Xiph exactly.
+The short timings include setup and showed more variation. One 33-round
+managed replay measured 10.6% higher tonal file CPU against the checked
+5.1 refinement. The same workload in another 33-round run changed by
++0.7%. The two 33-round managed clips in that run ranged from -3.1% to
++3.7% paired. The short quality-4 5.1 clips ranged from -1.2% to +0.8%.
+[Original-to-current samples](results/shared-plans-short-original.txt),
+[exact short checks](results/shared-plans-short-exact.txt),
+[managed repeat](results/shared-plans-short-managed-repeat.txt),
+[first 33 rounds](results/shared-plans-short-managed-first-33.txt),
+[second 33 rounds](results/shared-plans-short-managed-holdout.txt),
+[quality-4 5.1 holdout](results/shared-plans-short-quality4-holdout.txt),
+and [short stereo](results/shared-plans-short-stereo.txt).
+
+The current source passed all 41 Swift 6.1.3 release tests, the Swift
+6.3.3 strict memory-safety check, and all 528 native ABI cases with
+callback, control, and buffer checks. The 39 general decoder comparisons
+had maximum differences of 2.384e-7 Float32 and one PCM16 step. All six
+surround Float32 files matched the reference byte for byte.
+[Decoder sample differences](results/shared-plans-pcm-tolerance.txt)
+and [exact surround Float32](results/shared-plans-surround-exact-float.txt).
