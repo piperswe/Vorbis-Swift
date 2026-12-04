@@ -265,8 +265,16 @@ struct FloorEncodingPlan {
 }
 
 struct FloorDecodingPlan {
+    private struct Partition {
+        let start: Int
+        let dimensions: Int
+        let cascadeBits: Int
+        let master: ResidueCodebook?
+        let books: [ResidueCodebook?]
+    }
+
     let layout: FloorPacketLayout
-    let books: [Int: ResidueCodebook]
+    private let partitions: [Partition]
 
     init?(kernel: Kernel, lookup: Int64, setup: Int64) throws {
         let count = Int(try kernel.load(setup + 32, Int32.self))
@@ -283,7 +291,10 @@ struct FloorDecodingPlan {
             books[number] = decoded
         }
         self.layout = layout
-        self.books = books
+        partitions = layout.partitions.map { partition in
+            Partition(start: partition.start, dimensions: partition.dimensions, cascadeBits: partition.cascadeBits,
+                      master: books[partition.masterBook], books: partition.books.map { books[$0] })
+        }
     }
 
     func read(_ reader: inout PacketBitReader) throws -> [Int32]? {
@@ -291,17 +302,17 @@ struct FloorDecodingPlan {
         var values = [Int32](repeating: 0, count: layout.positions.count)
         values[0] = reader.read(bits: layout.bits).map(Int32.init) ?? -1
         values[1] = reader.read(bits: layout.bits).map(Int32.init) ?? -1
-        for partition in layout.partitions {
+        for partition in partitions {
             var cascade: Int32 = 0
-            if partition.cascadeBits > 0 {
-                guard let book = books[partition.masterBook], let index = try book.decode(&reader) else { return nil }
-                cascade = book.originalIndices[index]
+            if let master = partition.master {
+                guard let index = try master.decode(&reader) else { return nil }
+                cascade = master.originalIndices[index]
             }
             for lane in 0..<partition.dimensions {
                 let book = partition.books[Int(cascade) & (partition.books.count - 1)]
                 cascade >>= partition.cascadeBits
-                if book >= 0 {
-                    guard let book = books[book], let index = try book.decode(&reader) else { return nil }
+                if let book {
+                    guard let index = try book.decode(&reader) else { return nil }
                     values[partition.start + lane] = book.originalIndices[index]
                 }
             }
