@@ -10,20 +10,26 @@ include process launch, codec setup, and output conversion.
 ## Original Swift release
 
 The three-second replay compares the original Swift `0d9dc94` with
-the exact optimized revision `fc19f6c`. All six packet and PCM
-checks matched Xiph. Medians are process CPU in milliseconds.
+the selected optimized revision `b263639`. Both encoded streams
+matched Xiph packet for packet. The six short decoder checks
+met the Float32 tolerance and one-step PCM16 limit. Medians are
+process CPU in milliseconds.
 
 | Workload | Xiph | Original Swift | Optimized Swift |
 | --- | ---: | ---: | ---: |
-| Tonal encode | 54.70 | 7601.73 | 119.45 |
-| Tonal packet decode | 5.32 | 1180.88 | 20.28 |
-| Tonal file decode | 5.77 | 1230.24 | 22.88 |
-| Transient encode | 62.87 | 7616.12 | 124.06 |
-| Transient packet decode | 6.70 | 1294.08 | 19.98 |
-| Transient file decode | 6.70 | 1285.22 | 21.88 |
+| Tonal encode | 56.54 | 7492.68 | 118.32 |
+| Tonal packet decode | 5.28 | 1267.23 | 22.08 |
+| Tonal file decode | 4.64 | 1224.00 | 19.13 |
+| Transient encode | 58.98 | 7492.50 | 122.69 |
+| Transient packet decode | 5.99 | 1225.25 | 21.25 |
+| Transient file decode | 5.32 | 1297.82 | 21.70 |
 
-- [Original-to-optimized samples](results/original-to-exact-silent-encoder-3s.txt)
-- [Exact reference checks](results/original-to-exact-silent-encoder-parity.txt)
+An earlier replay of the exact optimized revision `fc19f6c` also
+matched all six packet and integer PCM checks byte for byte.
+
+- [Selected release samples](results/original-to-combined-3s.txt)
+- [Short decoder sample differences](results/original-to-combined-short-tolerance.txt)
+- [Earlier release samples](results/original-to-exact-silent-encoder-3s.txt) and [exact checks](results/original-to-exact-silent-encoder-parity.txt)
 
 ## Selected release
 
