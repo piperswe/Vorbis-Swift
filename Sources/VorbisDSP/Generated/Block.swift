@@ -3258,6 +3258,7 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_vorbis_synthesis_pcmout(_ v_v: Int64, _ v_pcm: Int64) throws -> Int32 {
+        if v_pcm == 0, v_v >> 32 != 1 { return try pendingSynthesisSamples(v_v) }
         var v_i_0: Int32 = 0
         var v_inc: Int32 = 0
         var v_retval_0: Int32 = 0
@@ -3325,6 +3326,7 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_vorbis_synthesis_read(_ v_v: Int64, _ v_n: Int32) throws -> Int32 {
+        if v_v >> 32 != 1 { return try consumeSynthesisSamples(v_v, count: v_n) }
         var v_retval_0: Int32 = 0
         var block = 0
         while true {

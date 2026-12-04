@@ -894,6 +894,24 @@ private struct MemoryRegion {
         return try arena.updateEnvelopeBand(at: start, amplitude: amplitude, stretch: stretch)
     }
 
+    func pendingSynthesisSamples(_ state: Int64) throws -> Int32 {
+        let start = try position(state, count: 44)
+        let returned = Int32(truncatingIfNeeded: arena.read(at: start + 40, width: 4))
+        let current = Int32(truncatingIfNeeded: arena.read(at: start + 36, width: 4))
+        return returned >= 0 && returned < current ? current - returned : 0
+    }
+
+    func consumeSynthesisSamples(_ state: Int64, count: Int32) throws -> Int32 {
+        let start = try position(state, count: 44)
+        let returned = Int32(truncatingIfNeeded: arena.read(at: start + 40, width: 4)) &+ count
+        if count != 0 {
+            let current = Int32(truncatingIfNeeded: arena.read(at: start + 36, width: 4))
+            if returned > current { return -131 }
+        }
+        arena.write(UInt64(UInt32(bitPattern: returned)), at: start + 40, width: 4)
+        return 0
+    }
+
     func accumulateSynthesisBits(state: Int64, block: Int64) throws {
         let output = try position(state + 104, count: 32)
         let input = try position(block + 152, count: 32)
