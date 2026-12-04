@@ -615,6 +615,8 @@ private struct MemoryRegion {
     var pcmWindows: [Int64: [Float]] = [:]
     var fftPlans: [Int: ForwardFFT] = [:]
     var mdctPlans: [Int: MDCTPlan] = [:]
+    var silentInverseWork: [Int: [SIMD4<Float>]] = [:]
+    var silentStereoInverseWork: [Int: [SIMD2<Float>]] = [:]
     var bitReaders: [Int64: OggReadState] = [:]
     var bitWriters: [Int64: OggWriteState] = [:]
     var syncs: [Int64: OggSyncState] = [:]

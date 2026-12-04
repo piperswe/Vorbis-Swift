@@ -178,8 +178,19 @@ extension Kernel {
             deferred = DeferredFileSynthesis(plan: plan, destinations: outputs)
         }
         if outputs.count == 2, (outputs[0] | outputs[1]).isMultiple(of: 8) {
-            let work = plan.inverseStereoWork(spectrum(for: 0, posts: floorPosts[0]),
+            let work: [SIMD2<Float>]
+            if floorPosts[0] == nil, floorPosts[1] == nil {
+                if let cached = silentStereoInverseWork[plan.size] {
+                    work = cached
+                } else {
+                    let silence = [Float](repeating: 0, count: frames)
+                    work = plan.inverseStereoWork(silence, silence)
+                    silentStereoInverseWork[plan.size] = work
+                }
+            } else {
+                work = plan.inverseStereoWork(spectrum(for: 0, posts: floorPosts[0]),
                                               spectrum(for: 1, posts: floorPosts[1]))
+            }
             if var stereo = deferred {
                 stereo.stereoWork = work
                 deferredFileSynthesis = stereo
@@ -190,11 +201,26 @@ extension Kernel {
         }
         deferred?.work.reserveCapacity(outputs.count)
         for (channel, posts) in floorPosts.enumerated() {
-            let input = spectrum(for: channel, posts: posts)
-            if deferred != nil {
-                deferred?.work.append(plan.inverseWork(input))
+            if posts == nil {
+                let work: [SIMD4<Float>]
+                if let cached = silentInverseWork[plan.size] {
+                    work = cached
+                } else {
+                    work = plan.inverseWork([Float](repeating: 0, count: frames))
+                    silentInverseWork[plan.size] = work
+                }
+                if deferred != nil {
+                    deferred?.work.append(work)
+                } else {
+                    try writeInverseWork(work, plan: plan, at: outputs[channel])
+                }
             } else {
-                try writeInverseMDCT(input, plan: plan, at: outputs[channel])
+                let input = spectrum(for: channel, posts: posts)
+                if deferred != nil {
+                    deferred?.work.append(plan.inverseWork(input))
+                } else {
+                    try writeInverseMDCT(input, plan: plan, at: outputs[channel])
+                }
             }
         }
         if let deferred { deferredFileSynthesis = deferred }
