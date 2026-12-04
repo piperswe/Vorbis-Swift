@@ -215,6 +215,30 @@ extension Kernel {
             }
             return
         }
+        if outputs.count == 6, plan.size != 4_096, outputs.allSatisfy({ $0.isMultiple(of: 8) }) {
+            let spectra = floorPosts.enumerated().map { channel, posts in
+                spectrum(for: channel, posts: posts)
+            }
+            if let packed = plan.checkedSurroundWork(spectra) {
+                // Rotation and overlap consume the first half of the transform work.
+                let pairs = plan.size / 8
+                deferred?.work.reserveCapacity(outputs.count)
+                for channel in outputs.indices {
+                    let work = (0..<pairs).map { pair -> SIMD4<Float> in
+                        let bin = pair * 4
+                        return SIMD4(packed[bin][channel], packed[bin + 1][channel],
+                                     packed[bin + 2][channel], packed[bin + 3][channel])
+                    }
+                    if deferred != nil {
+                        deferred?.work.append(work)
+                    } else {
+                        try writeInverseWork(work, plan: plan, at: outputs[channel])
+                    }
+                }
+                if let deferred { deferredFileSynthesis = deferred }
+                return
+            }
+        }
         deferred?.work.reserveCapacity(outputs.count)
         for (channel, posts) in floorPosts.enumerated() {
             if posts == nil {

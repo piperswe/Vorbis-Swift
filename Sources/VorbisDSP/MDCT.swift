@@ -27,6 +27,16 @@ extension Array: ButterflyBuffer where Element == SIMD2<Float> {
     fileprivate typealias Sample = Element
 }
 
+extension SIMD8: ButterflySample where Scalar == Float {}
+
+private struct SurroundWork: ButterflyBuffer {
+    var values: [SIMD8<Float>]
+    subscript(index: Int) -> SIMD8<Float> {
+        get { values[index] }
+        set { values[index] = newValue }
+    }
+}
+
 struct MDCTPlan {
     let size: Int
     let trig: [Float]
@@ -476,6 +486,109 @@ struct MDCTPlan {
         let cosine = trig[t]
         let sine = trig[t + 1]
         return (a * sine - b * cosine, negated(a * cosine + b * sine))
+    }
+
+    @inline(__always)
+    private func surroundButterfly(_ values: inout SurroundWork, at start: Int, count: Int, trigStep: Int) {
+        let half = count / 2
+        var trigIndex = 0
+        for index in stride(from: start + half - 2, through: start, by: -2) {
+            let upper = index + half
+            let r0 = values[upper] - values[index]
+            let r1 = values[upper + 1] - values[index + 1]
+            values[upper] = values[upper] + values[index]
+            values[upper + 1] = values[upper + 1] + values[index + 1]
+            let cosine = trig[trigIndex]
+            let sine = trig[trigIndex + 1]
+            values[index] = r1 * sine + r0 * cosine
+            values[index + 1] = r1 * cosine - r0 * sine
+            trigIndex += trigStep
+        }
+    }
+
+    private func surroundButterflies(_ values: inout SurroundWork) {
+        let half = size / 2
+        let stages = size.trailingZeroBitCount - 5
+        for stage in 0..<(stages - 1) {
+            let count = half >> stage
+            for start in stride(from: half, to: size, by: count) {
+                surroundButterfly(&values, at: start, count: count, trigStep: 4 << stage)
+            }
+        }
+        for start in stride(from: half, to: size, by: 32) {
+            Self.butterflyTile(&values, at: start)
+        }
+    }
+
+    private func reverseSurroundBits(_ values: inout SurroundWork) {
+        let half = size / 2
+        let quarter = size / 4
+        for index in stride(from: 0, to: quarter, by: 2) {
+            let x0 = half + bitReversal[index]
+            let x1 = half + bitReversal[index + 1]
+            let t = size + index
+            let r0 = values[x0 + 1] - values[x1 + 1]
+            let r1 = values[x0] + values[x1]
+            let r2 = r1 * trig[t] + r0 * trig[t + 1]
+            let r3 = r1 * trig[t + 1] - r0 * trig[t]
+            let average0 = (values[x0 + 1] + values[x1 + 1]) * 0.5
+            let average1 = (values[x0] - values[x1]) * 0.5
+            let reverse = half - (index & ~3) - 4 + (2 - (index & 2))
+            values[index] = average0 + r2
+            values[index + 1] = average1 + r3
+            values[reverse] = average0 - r2
+            values[reverse + 1] = r3 - average1
+        }
+    }
+
+    func checkedSurroundWork(_ input: [[Float]]) -> [SIMD8<Float>]? {
+        let left = input[0], right = input[1], center = input[2]
+        let low = input[3], rearLeft = input[4], rearRight = input[5]
+        // Keep intermediate butterfly sums finite. Other inputs use the scalar transform.
+        let magnitude = SIMD8<Float>(repeating: 1e20)
+        var packed: [SIMD8<Float>] = []
+        packed.reserveCapacity(size / 2)
+        for bin in 0..<(size / 2) {
+            let value = SIMD8(left[bin], right[bin], center[bin], low[bin],
+                              rearLeft[bin], rearRight[bin], 0, 0)
+            guard all(value .>= -magnitude), all(value .<= magnitude) else { return nil }
+            packed.append(value)
+        }
+        return inverseSurroundWork(packed)
+    }
+
+    private func inverseSurroundWork(_ input: [SIMD8<Float>]) -> [SIMD8<Float>] {
+        let half = size / 2
+        let quarter = size / 4
+        let threeQuarters = half + quarter
+        var output = SurroundWork(values: [SIMD8<Float>](repeating: .zero, count: size))
+        for index in 0..<(size / 16) {
+            let i = half - 7 - 8 * index
+            let o = threeQuarters - 4 - 4 * index
+            let t = quarter + 4 * index
+            output[o] = negatedSurround(input[i + 2]) * trig[t + 3] - input[i] * trig[t + 2]
+            output[o + 1] = input[i] * trig[t + 3] - input[i + 2] * trig[t + 2]
+            output[o + 2] = negatedSurround(input[i + 6]) * trig[t + 1] - input[i + 4] * trig[t]
+            output[o + 3] = input[i + 4] * trig[t + 1] - input[i + 6] * trig[t]
+
+            let evenInput = i - 1
+            let evenOutput = threeQuarters + 4 * index
+            let evenTrig = quarter - 4 - 4 * index
+            output[evenOutput] = input[evenInput + 4] * trig[evenTrig + 3] + input[evenInput + 6] * trig[evenTrig + 2]
+            output[evenOutput + 1] = input[evenInput + 4] * trig[evenTrig + 2] - input[evenInput + 6] * trig[evenTrig + 3]
+            output[evenOutput + 2] = input[evenInput] * trig[evenTrig + 1] + input[evenInput + 2] * trig[evenTrig]
+            output[evenOutput + 3] = input[evenInput] * trig[evenTrig] - input[evenInput + 2] * trig[evenTrig + 1]
+        }
+
+        surroundButterflies(&output)
+        reverseSurroundBits(&output)
+        return output.values
+    }
+
+    @inline(__always)
+    private func negatedSurround(_ samples: SIMD8<Float>) -> SIMD8<Float> {
+        SIMD8(-samples[0], -samples[1], -samples[2], -samples[3],
+              -samples[4], -samples[5], -samples[6], -samples[7])
     }
 }
 
