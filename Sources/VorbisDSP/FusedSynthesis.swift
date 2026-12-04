@@ -5,6 +5,7 @@ struct DeferredFileSynthesis {
     let destinations: [Int64]
     var work: [[SIMD4<Float>]] = []
     var stereoWork: [SIMD2<Float>]?
+    var stereoWorkIsRotated = false
     var surroundWork: [SIMD8<Float>]?
     var silentPCM: SilentInversePCM?
 
@@ -66,7 +67,7 @@ extension Kernel {
         }
         if let stereo = deferred.stereoWork {
             try writeStereoInverseWork(stereo, plan: deferred.plan, leftAt: deferred.destinations[0],
-                                       rightAt: deferred.destinations[1])
+                                       rightAt: deferred.destinations[1], rotated: deferred.stereoWorkIsRotated)
             return
         }
         if let silence = deferred.silentPCM {
@@ -76,6 +77,18 @@ extension Kernel {
         for (channel, work) in deferred.work.enumerated() {
             try writeInverseWork(work, plan: deferred.plan, at: deferred.destinations[channel])
         }
+    }
+
+    private func boundedStereoRotations(_ left: [Float], _ right: [Float], size: Int) -> [SIMD2<Float>]? {
+        guard size == 256 || size == 2048 else { return nil }
+        let plan: PackedStereoInverse
+        if let cached = packedStereoInversePlans[size] {
+            plan = cached
+        } else {
+            plan = PackedStereoInverse(size: size)
+            packedStereoInversePlans[size] = plan
+        }
+        return plan.inverseRotations(left, right)
     }
 
     private func writeSilentPCM(_ silence: SilentInversePCM, to outputs: [Int64]) throws {
@@ -211,13 +224,16 @@ extension Kernel {
         }
 
         if outputs.count == 2, (outputs[0] | outputs[1]).isMultiple(of: 8) {
-            let work = plan.inverseStereoWork(spectrum(for: 0, posts: floorPosts[0]),
-                                              spectrum(for: 1, posts: floorPosts[1]))
+            let left = spectrum(for: 0, posts: floorPosts[0])
+            let right = spectrum(for: 1, posts: floorPosts[1])
+            let packed = boundedStereoRotations(left, right, size: plan.size)
+            let work = packed ?? plan.inverseStereoWork(left, right)
             if var stereo = deferred {
                 stereo.stereoWork = work
+                stereo.stereoWorkIsRotated = packed != nil
                 deferredFileSynthesis = stereo
             } else {
-                try writeStereoInverseWork(work, plan: plan, leftAt: outputs[0], rightAt: outputs[1])
+                try writeStereoInverseWork(work, plan: plan, leftAt: outputs[0], rightAt: outputs[1], rotated: packed != nil)
             }
             return
         }

@@ -95,7 +95,8 @@ extension Kernel {
                 if let stereo = deferred.stereoWork {
                     let addresses = try stereoAddresses()
                     try overlapStereoInverseWork(stereo, plan: deferred.plan, weights: weights,
-                                                 previous: addresses.previous, next: addresses.next)
+                                                 previous: addresses.previous, next: addresses.next,
+                                                 rotated: deferred.stereoWorkIsRotated)
                     return
                 }
                 if let silence = deferred.silentPCM {

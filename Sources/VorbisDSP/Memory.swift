@@ -516,14 +516,17 @@ private struct RegionStorage: Sendable {
         }
     }
 
-    mutating func writeStereoInverseMDCT(_ work: [SIMD2<Float>], plan: MDCTPlan, left: Int, right: Int) {
+    mutating func writeStereoInverseMDCT(_ work: [SIMD2<Float>], plan: MDCTPlan, left: Int, right: Int,
+                                        rotated: Bool = false) {
         let leftBase = left >> 3
         let rightBase = right >> 3
         let quarterWords = plan.size / 8
         for pair in 0..<quarterWords {
             let i = 4 * pair
-            let a = plan.inverseStereoRotation(work[i], work[i + 1], at: 2 * pair)
-            let b = plan.inverseStereoRotation(work[i + 2], work[i + 3], at: 2 * pair + 1)
+            let a = rotated ? (first: work[i], second: work[i + 1]) :
+                plan.inverseStereoRotation(work[i], work[i + 1], at: 2 * pair)
+            let b = rotated ? (first: work[i + 2], second: work[i + 3]) :
+                plan.inverseStereoRotation(work[i + 2], work[i + 3], at: 2 * pair + 1)
             writeInverseMDCTPair(SIMD2(a.first[0], b.first[0]), SIMD2(a.second[0], b.second[0]),
                                  base: leftBase, pair: pair, quarterWords: quarterWords)
             writeInverseMDCTPair(SIMD2(a.first[1], b.first[1]), SIMD2(a.second[1], b.second[1]),
@@ -543,14 +546,16 @@ private struct RegionStorage: Sendable {
     }
 
     mutating func overlapStereoInverseWork(_ work: [SIMD2<Float>], plan: MDCTPlan, weights: [Float],
-                                           previous: (Int, Int), next: (Int, Int)) {
+                                           previous: (Int, Int), next: (Int, Int), rotated: Bool = false) {
         let quarterWords = plan.size / 8
         let leftPrevious = previous.0 >> 3, rightPrevious = previous.1 >> 3
         let leftNext = next.0 >> 3, rightNext = next.1 >> 3
         for pair in 0..<quarterWords {
             let i = pair * 4
-            let a = plan.inverseStereoRotation(work[i], work[i + 1], at: pair * 2)
-            let b = plan.inverseStereoRotation(work[i + 2], work[i + 3], at: pair * 2 + 1)
+            let a = rotated ? (first: work[i], second: work[i + 1]) :
+                plan.inverseStereoRotation(work[i], work[i + 1], at: pair * 2)
+            let b = rotated ? (first: work[i + 2], second: work[i + 3]) :
+                plan.inverseStereoRotation(work[i + 2], work[i + 3], at: pair * 2 + 1)
             let mirror = quarterWords - 1 - pair
             let forwardIndex = (quarterWords + pair) * 2
             let inverseIndex = mirror * 2
@@ -697,6 +702,7 @@ private struct MemoryRegion {
     var fftPlans: [Int: ForwardFFT] = [:]
     var silentStereoAnalysis: [Int: SilentStereoAnalysis] = [:]
     var mdctPlans: [Int: MDCTPlan] = [:]
+    var packedStereoInversePlans: [Int: PackedStereoInverse] = [:]
     var silentInverseWork: [Int: [SIMD4<Float>]] = [:]
     private var cachedSilentPCM: [Int: SilentInversePCM] = [:]
     var bitReaders: [Int64: OggReadState] = [:]
@@ -1100,9 +1106,9 @@ private struct MemoryRegion {
     }
 
     func writeStereoInverseWork(_ work: [SIMD2<Float>], plan: MDCTPlan, leftAt: Int64,
-                                rightAt: Int64) throws {
+                                rightAt: Int64, rotated: Bool = false) throws {
         let (left, right) = try stereoPositions(leftAt: leftAt, rightAt: rightAt, count: plan.size * 4)
-        arena.writeStereoInverseMDCT(work, plan: plan, left: left, right: right)
+        arena.writeStereoInverseMDCT(work, plan: plan, left: left, right: right, rotated: rotated)
     }
 
     private func stereoPositions(leftAt: Int64, rightAt: Int64, count: Int) throws -> (Int, Int) {
@@ -1115,9 +1121,10 @@ private struct MemoryRegion {
     }
 
     func overlapStereoInverseWork(_ work: [SIMD2<Float>], plan: MDCTPlan, weights: [Float],
-                                  previous: (left: Int64, right: Int64), next: (left: Int64, right: Int64)) throws {
+                                  previous: (left: Int64, right: Int64), next: (left: Int64, right: Int64),
+                                  rotated: Bool = false) throws {
         let (first, second) = try stereoOverlapPositions(previous: previous, next: next, count: plan.size * 2)
-        arena.overlapStereoInverseWork(work, plan: plan, weights: weights, previous: first, next: second)
+        arena.overlapStereoInverseWork(work, plan: plan, weights: weights, previous: first, next: second, rotated: rotated)
     }
 
     private func stereoOverlapPositions(previous: (left: Int64, right: Int64),
