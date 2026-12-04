@@ -97,13 +97,15 @@ struct ToneMaskPlan {
             bin += 1
         }
 
-        chaseSeeds(&seeds)
-        try applySeeds(seeds, to: &mask)
+        let runs = chaseSeedRuns(seeds)
+        try applySeedRuns(runs, to: &mask)
         return mask
     }
 
-    private func chaseSeeds(_ seeds: inout [Float]) {
-        var stack: [(index: Int, amplitude: Float)] = []
+    private typealias SeedRun = (index: Int, amplitude: Float)
+
+    private func chaseSeedRuns(_ seeds: [Float]) -> [SeedRun] {
+        var stack: [SeedRun] = []
         stack.reserveCapacity(seeds.count)
         for (index, amplitude) in seeds.enumerated() {
             while stack.count >= 2 {
@@ -117,34 +119,47 @@ struct ToneMaskPlan {
             }
             stack.append((index, amplitude))
         }
-        var position = 0
-        for (index, entry) in stack.enumerated() {
+        // The chase stack can be compacted in place. Its indices become
+        // exclusive run ends as each original entry is consumed.
+        var endOfPreviousRun = 0
+        var runCount = 0
+        for index in stack.indices {
+            let entry = stack[index]
             let end: Int
             if index + 1 < stack.count && stack[index + 1].amplitude > entry.amplitude {
                 end = stack[index + 1].index
             } else {
                 end = min(seeds.count, entry.index + linesPerEighth + 1)
             }
-            while position < end {
-                seeds[position] = entry.amplitude
-                position += 1
+            guard end > endOfPreviousRun else { continue }
+            if runCount > 0, stack[runCount - 1].amplitude.bitPattern == entry.amplitude.bitPattern {
+                stack[runCount - 1].index = end
+            } else {
+                stack[runCount] = (end, entry.amplitude)
+                runCount += 1
             }
+            endOfPreviousRun = end
         }
+        stack.removeLast(stack.count - runCount)
+        return stack
     }
 
-    private func applySeeds(_ seeds: [Float], to mask: inout [Float]) throws {
+    private func applySeedRuns(_ runs: [SeedRun], to mask: inout [Float]) throws {
         var bin = 0
+        var run = 0
         var position = Int(clamping: octave[0] &- firstOctave &- Int64(linesPerEighth >> 1))
         while bin + 1 < octave.count {
             let lastBin = bin
             let end = Int(clamping: ((octave[bin] &+ octave[bin + 1]) >> 1) &- firstOctave)
-            guard seeds.indices.contains(position), end < seeds.count else { throw KernelFault.invalidAddress }
-            var minimum = seeds[position]
+            guard (0..<lines).contains(position), end < lines else { throw KernelFault.invalidAddress }
+            while runs[run].index <= position { run += 1 }
+            var minimum = runs[run].amplitude
             if minimum > absoluteLimit { minimum = absoluteLimit }
             while position < end {
-                position += 1
-                let seed = seeds[position]
+                if runs[run].index == position + 1 { run += 1 }
+                let seed = runs[run].amplitude
                 if (seed > Self.noSeed && seed < minimum) || minimum == Self.noSeed { minimum = seed }
+                position = min(end, runs[run].index - 1)
             }
             let lastOctave = Int64(position) &+ firstOctave
             while bin < octave.count && octave[bin] <= lastOctave {
@@ -154,7 +169,7 @@ struct ToneMaskPlan {
             guard bin > lastBin else { throw KernelFault.invalidReferenceState }
         }
 
-        let minimum = seeds[seeds.count - 1]
+        let minimum = runs[runs.count - 1].amplitude
         while bin < mask.count {
             if mask[bin] < minimum { mask[bin] = minimum }
             bin += 1
