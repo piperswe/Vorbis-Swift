@@ -55,6 +55,11 @@ The short file decoder used 5.0% and 4.2% less paired CPU than
 show the host's timing variation and separate startup-sensitive
 from sustained workloads.
 
+For sustained six-channel silence, Swift used 1.02× Xiph CPU for
+packet decoding and 0.87× for file decoding. The 13-round stereo
+silence ratios were 1.30× packet and 1.20× file. Mono silence used
+1.86× packet and 2.10× file.
+
 - [Sustained stereo encode](results/selected-encoder-stereo.txt)
 - [Paused stereo encode](results/selected-encoder-paused-stereo.txt)
 - [Selected silence encode](results/selected-encoder-sustained-silence.txt)
@@ -62,6 +67,7 @@ from sustained workloads.
 - [Short decode](results/combined-aligned-setup-short.txt)
 - [Stereo decode](results/combined-aligned-setup-stereo.txt)
 - [Six-channel decode](results/selected-surround-decode.txt)
+- [Silence decode](results/selected-silence-decode.txt)
 - [Mono decode](results/combined-aligned-setup-mono.txt)
 
 ## Validation
