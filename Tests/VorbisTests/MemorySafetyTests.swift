@@ -216,6 +216,33 @@ final class MemorySafetyTests: XCTestCase {
         }
     }
 
+    func testPackedMonoPCMMatchesRoundingWithAlignedAndUnalignedTails() throws {
+        let kernel = Kernel()
+        let samples: [Float] = [0.5, -1.5 / 32768, .nan, 32767.5 / 32768, -.zero, .infinity, -1]
+        let input = try kernel.allocate(32)
+        let output = try kernel.allocate(24)
+        let sentinel = [UInt8](repeating: 0x39, count: 24)
+        for offset in [Int64(0), 3, 4] {
+            try kernel.writeFloats(samples, at: input + offset)
+            for signed in [true, false] {
+                let bias: Int32 = signed ? 0 : 32768
+                for frames in [1, 4, 7] {
+                    try kernel.write(sentinel, at: output)
+                    XCTAssertTrue(try kernel.packMonoPCM16(source: input + offset, frames: frames,
+                                                           output: output + offset, signed: signed))
+                    var expected = sentinel
+                    for index in 0..<frames {
+                        let rounded = kernel.referenceRound(Double(samples[index] * 32768))
+                        let value = min(32767, max(-32768, rounded)) + bias
+                        expected[Int(offset) + index * 2] = UInt8(truncatingIfNeeded: value)
+                        expected[Int(offset) + index * 2 + 1] = UInt8(truncatingIfNeeded: value >> 8)
+                    }
+                    XCTAssertEqual(try kernel.bytes(at: output, count: sentinel.count), expected)
+                }
+            }
+        }
+    }
+
     func testPackedSurroundPCMInterleavesSixChannelsAndPreservesAdjacentBytes() throws {
         let kernel = Kernel()
         let samples: [Float] = [-1, .nan, -0.5 / 32768, 1.5 / 32768, 0.5, 1, .infinity]
