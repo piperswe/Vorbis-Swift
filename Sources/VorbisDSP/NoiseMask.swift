@@ -154,8 +154,8 @@ extension Kernel {
             noiseMaskPlans[lookup] = plan
         }
         let levels = try floats(at: spectrum, count: size)
-        let average = try estimateBarkNoise(levels, bounds: plan.bounds, offset: 140, fixedWindow: -1)
-        let residuals = levels.indices.map { levels[$0] - average[$0] }
+        var residuals = try estimateBarkNoise(levels, bounds: plan.bounds, offset: 140, fixedWindow: -1)
+        for i in residuals.indices { residuals[i] = levels[i] - residuals[i] }
         var result = try estimateBarkNoise(residuals, bounds: plan.bounds, offset: 0, fixedWindow: plan.fixedWindow)
         for i in result.indices {
             let rounded = Double(result[i]) + 0.5
