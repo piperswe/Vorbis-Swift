@@ -2,7 +2,7 @@
 
 import Ogg
 
-struct FloorPacketLayout {
+final class FloorPacketLayout {
     struct Partition {
         let start: Int
         let dimensions: Int
