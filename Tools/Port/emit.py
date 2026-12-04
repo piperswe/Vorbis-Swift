@@ -395,6 +395,7 @@ for sig in indirect:
         f = functions[name]
         if swift_signature([t for _,t in f['args']], f['result']) == sig:
             callee = {
+                'res1_inverse': 'inversePlanarResidue',
                 'res2_inverse': 'inverseInterleavedResidue',
                 'floor1_inverse1': 'decodeFloorPacket',
                 'floor1_inverse2': 'applyDecodedFloor',

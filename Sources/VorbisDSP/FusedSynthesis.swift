@@ -52,7 +52,7 @@ extension Kernel {
         let residueLookup = try load(displaced(residueLookups, residue * 8), Int64.self)
         let readerAddress = block + 8
         guard let floorPlan = planDecodedFloor(floorLookup, setup: setup),
-              let residuePlan = planInterleavedResidue(residueLookup),
+              let residuePlan = planResidueDecoding(residueLookup),
               var reader = bitReaders[readerAddress]?.reader else { return false }
 
         let mode = try load(block + 56, Int64.self)
@@ -80,7 +80,7 @@ extension Kernel {
         let coded: Range<Int>
         if floorPosts.contains(where: { $0 != nil }) {
             coded = residuePlan.codedFrames(frames: frames, channels: channelCount)
-            try residuePlan.decode(samples: &samples, frames: frames, channels: channelCount, reader: &reader)
+            try residuePlan.decodeInterleaved(samples: &samples, frames: frames, channels: channelCount, reader: &reader)
         } else {
             coded = 0..<0
         }

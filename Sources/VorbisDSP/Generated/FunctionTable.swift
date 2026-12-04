@@ -181,7 +181,7 @@ extension Kernel {
     func dispatch_Int64_Int64_Int64_Int64_Int32_Int32(_ function: Int64, _ a0: Int64, _ a1: Int64, _ a2: Int64, _ a3: Int64, _ a4: Int32) throws -> Int32 {
         switch function {
         case -133: return try port_res0_inverse(a0, a1, a2, a3, a4)
-        case -139: return try port_res1_inverse(a0, a1, a2, a3, a4)
+        case -139: return try inversePlanarResidue(a0, a1, a2, a3, a4)
         case -142: return try inverseInterleavedResidue(a0, a1, a2, a3, a4)
         default: throw KernelFault.invalidDispatch
         }

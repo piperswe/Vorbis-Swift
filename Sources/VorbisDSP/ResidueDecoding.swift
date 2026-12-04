@@ -93,6 +93,21 @@ final class ResidueCodebook {
         return low
     }
 
+    func addPlanar(to samples: inout [Float], start: Int, end: Int,
+                   reader: inout PacketBitReader) throws -> Bool {
+        var frame = start
+        while frame < end {
+            guard let entry = try decode(&reader) else { return false }
+            let first = entry * dimensions
+            let length = min(dimensions, end - frame)
+            for offset in 0..<length {
+                samples[frame + offset] += values[first + offset]
+            }
+            frame += length
+        }
+        return true
+    }
+
     func addInterleaved(to samples: inout [Float], channels: Int, frames: Int,
                         start: Int, end: Int, reader: inout PacketBitReader) throws -> Bool {
         var frame = start
@@ -115,7 +130,7 @@ final class ResidueCodebook {
     }
 }
 
-struct Residue2Plan {
+struct ResidueDecodingPlan {
     let start: Int
     let end: Int
     let grouping: Int
@@ -196,7 +211,7 @@ struct Residue2Plan {
         return (start / channels)..<((start + count * grouping) / channels)
     }
 
-    func decode(samples: inout [Float], frames: Int, channels: Int,
+    func decodeInterleaved(samples: inout [Float], frames: Int, channels: Int,
                 reader: inout PacketBitReader) throws {
         let count = partitionCount(frames: frames, channels: channels)
         guard count > 0 else { return }
@@ -233,14 +248,91 @@ struct Residue2Plan {
             }
         }
     }
+
+    func decodePlanar(samples: inout [Float], frames: Int, channels: Int,
+                      reader: inout PacketBitReader) throws {
+        let count = partitionCount(frames: frames, channels: 1)
+        guard count > 0 else { return }
+        let dimensions = phrasebook.dimensions
+        var classifications = [UInt8](repeating: 0, count: count * channels)
+        for stage in 0..<stageCount {
+            var partition = 0
+            while partition < count {
+                let used = min(dimensions, count - partition)
+                if stage == 0 {
+                    // Each phrase contains one codeword per active channel.
+                    for channel in 0..<channels {
+                        guard let entry = try phrasebook.decode(&reader) else { return }
+                        let word = Int(phrasebook.originalIndices[entry])
+                        guard (0..<dictionarySize).contains(word) else { return }
+                        let first = word * dimensions
+                        for offset in 0..<used {
+                            classifications[(partition + offset) * channels + channel] = decodedClasses[first + offset]
+                        }
+                    }
+                }
+                for next in partition..<partition + used {
+                    let offset = start + next * grouping
+                    for channel in 0..<channels {
+                        let classification = Int(classifications[next * channels + channel])
+                        if let book = books[classification][stage] {
+                            let first = channel * frames + offset
+                            if try !book.addPlanar(to: &samples, start: first, end: first + grouping, reader: &reader) {
+                                return
+                            }
+                        }
+                    }
+                }
+                partition += used
+            }
+        }
+    }
 }
 
 extension Kernel {
-    func planInterleavedResidue(_ lookup: Int64) -> Residue2Plan? {
-        if let cached = residue2Plans[lookup] { return cached }
-        guard let plan = try? Residue2Plan(kernel: self, address: lookup) else { return nil }
-        residue2Plans[lookup] = plan
+    func planResidueDecoding(_ lookup: Int64) -> ResidueDecodingPlan? {
+        if let cached = residueDecodingPlans[lookup] { return cached }
+        guard let plan = try? ResidueDecodingPlan(kernel: self, address: lookup) else { return nil }
+        residueDecodingPlans[lookup] = plan
         return plan
+    }
+
+    func inversePlanarResidue(_ block: Int64, _ lookup: Int64, _ planes: Int64,
+                              _ nonzero: Int64, _ channels: Int32) throws -> Int32 {
+        if channels == 0 { return 0 }
+        let pcmEnd = Int(try load(block + 72, Int32.self))
+        let readerAddress = block + 8
+        guard (1...8).contains(channels), (64...8192).contains(pcmEnd), pcmEnd.isMultiple(of: 2),
+              var reader = bitReaders[readerAddress]?.reader else {
+            return try port_res1_inverse(block, lookup, planes, nonzero, channels)
+        }
+        let planeCount = Int(channels)
+        let active = try int32s(at: nonzero, count: planeCount)
+        let addresses = try int64s(at: planes, count: planeCount)
+        let used = addresses.indices.filter { active[$0] != 0 }.map { addresses[$0] }
+        guard !used.isEmpty else { return 0 }
+        guard let plan = planResidueDecoding(lookup) else {
+            return try port_res1_inverse(block, lookup, planes, nonzero, channels)
+        }
+        // Preserve the generated caller's compacted bundle.
+        for (index, address) in used.enumerated() {
+            try store(planes + Int64(index) * 8, address)
+        }
+
+        let frames = pcmEnd / 2
+        guard plan.end > plan.start, plan.start < frames else { return 0 }
+        var samples: [Float] = []
+        samples.reserveCapacity(frames * used.count)
+        for address in used {
+            samples.append(contentsOf: try floats(at: address, count: frames))
+        }
+        defer { bitReaders[readerAddress]?.reader = reader }
+        try plan.decodePlanar(samples: &samples, frames: frames, channels: used.count, reader: &reader)
+        for (channel, address) in used.enumerated() {
+            let start = channel * frames
+            try writeFloats(Array(samples[start..<start + frames]), at: address)
+        }
+        return 0
     }
 
     func inverseInterleavedResidue(_ block: Int64, _ lookup: Int64, _ planes: Int64,
@@ -254,7 +346,7 @@ extension Kernel {
         let planeCount = Int(channels)
         let active = try int32s(at: nonzero, count: planeCount)
         guard active.contains(where: { $0 != 0 }) else { return 0 }
-        guard let plan = planInterleavedResidue(lookup) else {
+        guard let plan = planResidueDecoding(lookup) else {
             return try port_res2_inverse(block, lookup, planes, nonzero, channels)
         }
 
@@ -272,7 +364,7 @@ extension Kernel {
         }
         var reader = initialReader.reader
         defer { bitReaders[readerAddress] = OggReadState(reader: reader) }
-        try plan.decode(samples: &samples, frames: frames, channels: planeCount, reader: &reader)
+        try plan.decodeInterleaved(samples: &samples, frames: frames, channels: planeCount, reader: &reader)
         for channel in addresses.indices {
             let start = channel * frames
             try writeFloats(Array(samples[start..<start + frames]), at: addresses[channel])
