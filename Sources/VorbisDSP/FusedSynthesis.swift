@@ -5,7 +5,7 @@ struct DeferredFileSynthesis {
     let destinations: [Int64]
     var work: [[SIMD4<Float>]] = []
     var stereoWork: [SIMD2<Float>]?
-    var silentPCM: [UInt64]?
+    var silentPCM: SilentInversePCM?
 }
 
 extension Kernel {

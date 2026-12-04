@@ -36,6 +36,19 @@ extension Double: CodecScalar {
     public var codecBits: UInt64 { bitPattern }
 }
 
+struct SilentInversePCM {
+    let words: [UInt64]
+    let overlappedWithSilence: [UInt64]
+
+    init(words: [UInt64]) {
+        self.words = words
+        let half = words.count / 2
+        // Both operands contain signed zeros. An exact sum has a negative
+        // sign only if both signs are negative.
+        overlappedWithSilence = (0..<half).map { words[$0] & words[half + $0] }
+    }
+}
+
 private struct RegionStorage: Sendable {
     let count: Int
     var words: [UInt64]
@@ -436,21 +449,29 @@ private struct RegionStorage: Sendable {
         }
     }
 
-    mutating func overlapSilentInversePCM(_ silence: [UInt64], weights: [Float], previous: Int, next: Int) {
+    mutating func overlapSilentInversePCM(_ silence: SilentInversePCM, weights: [Float], previous: Int, next: Int) {
         let previousWord = previous / 8
         let nextWord = next / 8
-        let halfWords = silence.count / 2
-        for pair in 0..<halfWords {
-            let word = words[previousWord + pair]
-            let earlier = SIMD2(Float(bitPattern: UInt32(truncatingIfNeeded: word)), Float(bitPattern: UInt32(word >> 32)))
-            let sample = silence[pair]
-            let later = SIMD2(Float(bitPattern: UInt32(truncatingIfNeeded: sample)), Float(bitPattern: UInt32(sample >> 32)))
-            let last = weights.count - 1 - pair * 2
-            // The Vorbis window is positive, so it preserves the cached signs of zero.
-            let result = earlier * SIMD2(weights[last], weights[last - 1]) + later
-            words[previousWord + pair] = pack(result.x, result.y)
+        let halfWords = silence.words.count / 2
+        let previousRange = previousWord..<previousWord + halfWords
+        let nextSilence = silence.words[halfWords...]
+        if words[previousRange] == nextSilence {
+            words.replaceSubrange(previousRange, with: silence.overlappedWithSilence)
+        } else {
+            for pair in 0..<halfWords {
+                let word = words[previousWord + pair]
+                let earlier = SIMD2(Float(bitPattern: UInt32(truncatingIfNeeded: word)),
+                                    Float(bitPattern: UInt32(word >> 32)))
+                let sample = silence.words[pair]
+                let later = SIMD2(Float(bitPattern: UInt32(truncatingIfNeeded: sample)),
+                                  Float(bitPattern: UInt32(sample >> 32)))
+                let last = weights.count - 1 - pair * 2
+                // The Vorbis window is positive, so it preserves the cached signs of zero.
+                let result = earlier * SIMD2(weights[last], weights[last - 1]) + later
+                words[previousWord + pair] = pack(result.x, result.y)
+            }
         }
-        words.replaceSubrange(nextWord..<nextWord + halfWords, with: silence[halfWords...])
+        words.replaceSubrange(nextWord..<nextWord + halfWords, with: nextSilence)
     }
 
     mutating func writeStereoInverseMDCT(_ work: [SIMD2<Float>], plan: MDCTPlan, left: Int, right: Int) {
@@ -634,7 +655,7 @@ private struct MemoryRegion {
     var mdctPlans: [Int: MDCTPlan] = [:]
     var silentInverseWork: [Int: [SIMD4<Float>]] = [:]
     var silentStereoInverseWork: [Int: [SIMD2<Float>]] = [:]
-    private var cachedSilentPCM: [Int: [UInt64]] = [:]
+    private var cachedSilentPCM: [Int: SilentInversePCM] = [:]
     var bitReaders: [Int64: OggReadState] = [:]
     var bitWriters: [Int64: OggWriteState] = [:]
     var syncs: [Int64: OggSyncState] = [:]
@@ -1045,18 +1066,20 @@ private struct MemoryRegion {
         arena.writeInverseMDCT(work, plan: plan, at: start)
     }
 
-    func silentInversePCM(for plan: MDCTPlan) -> [UInt64] {
+    func silentInversePCM(for plan: MDCTPlan) -> SilentInversePCM {
         if let cached = cachedSilentPCM[plan.size] { return cached }
         // Preserve the signed zeros produced by the ordinary inverse transform.
         let samples = plan.inverse([Float](repeating: 0, count: plan.size / 2))
         let words = stride(from: 0, to: samples.count, by: 2).map { index in
             UInt64(samples[index].bitPattern) | (UInt64(samples[index + 1].bitPattern) << 32)
         }
-        cachedSilentPCM[plan.size] = words
-        return words
+        let silence = SilentInversePCM(words: words)
+        cachedSilentPCM[plan.size] = silence
+        return silence
     }
 
-    func writeSilentInversePCM(_ words: [UInt64], at address: Int64) throws {
+    func writeSilentInversePCM(_ silence: SilentInversePCM, at address: Int64) throws {
+        let words = silence.words
         let start = try position(address, count: words.count * 8)
         guard start.isMultiple(of: 8) else {
             for (index, word) in words.enumerated() { arena.write(word, at: start + index * 8, width: 8) }
@@ -1066,8 +1089,8 @@ private struct MemoryRegion {
         arena.words.replaceSubrange(first..<first + words.count, with: words)
     }
 
-    func overlapSilentInversePCM(_ silence: [UInt64], weights: [Float], previous: Int64, next: Int64) throws {
-        guard silence.count == weights.count else { throw KernelFault.invalidSize }
+    func overlapSilentInversePCM(_ silence: SilentInversePCM, weights: [Float], previous: Int64, next: Int64) throws {
+        guard silence.words.count == weights.count else { throw KernelFault.invalidSize }
         let byteCount = weights.count * 4
         let first = try position(previous, count: byteCount)
         let second = try position(next, count: byteCount)
