@@ -269,6 +269,23 @@ extension Kernel {
         let inputs = try int64s(at: mdctPlanes, count: channelCount)
         let outputs = try int64s(at: workPlanes, count: channelCount)
         var active = try int32s(at: nonzero, count: channelCount)
+        let codedFrames = channels == 2
+            ? ((try? codedStereoFrames(mapping, setup: setup, count: count)) ?? count)
+            : count
+        let planeBytes = count * 4
+        func hasArenaPlane(_ address: Int64) throws -> Bool {
+            guard address >> 32 != 1 else { return false }
+            return try bufferSize(address) >= planeBytes
+        }
+        if channels == 2, active[0] == 0, active[1] == 0,
+           rangesAreDisjoint(outputs[0], Int64(planeBytes), outputs[1], Int64(planeBytes)),
+           try inputs.allSatisfy(hasArenaPlane), try outputs.allSatisfy(hasArenaPlane) {
+            // With both channels inactive, coupling only clears coded bins,
+            // including the remaining bins in the last normalization partition.
+            let cleared = min(count, (codedFrames + partition - 1) / partition * partition)
+            for output in outputs { try fill(at: output, count: cleared * 4, with: 0) }
+            return
+        }
         var mdct: [Float] = []
         var work: [Int32] = []
         mdct.reserveCapacity(count * channelCount)
@@ -277,9 +294,6 @@ extension Kernel {
             mdct.append(contentsOf: try floats(at: input, count: count))
             work.append(contentsOf: try int32s(at: output, count: count))
         }
-        let codedFrames = channels == 2
-            ? ((try? codedStereoFrames(mapping, setup: setup, count: count)) ?? count)
-            : count
         try config.quantize(mdct, to: &work, active: &active, codedFrames: codedFrames)
         for (channel, address) in outputs.enumerated() {
             let start = channel * count
