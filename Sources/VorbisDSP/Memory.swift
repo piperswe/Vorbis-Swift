@@ -366,18 +366,31 @@ private struct RegionStorage: Sendable {
         }
     }
 
+    @inline(__always)
+    private func monoPCM16Word(_ first: UInt64, _ second: UInt64, bias: Int32) -> UInt64 {
+        let interleaved = stereoPCM16Word(first, second, bias: bias)
+        // Restore sample order after the two-lane pack.
+        return (interleaved & 0xffff_0000_0000_ffff)
+            | ((interleaved & 0x0000_0000_ffff_0000) << 16)
+            | ((interleaved & 0x0000_ffff_0000_0000) >> 16)
+    }
+
     mutating func packMonoPCM16(source: Int, frames: Int, destination: Int, bias: Int32) {
         let groups = frames / 4
-        for group in 0..<groups {
-            let offset = group * 16
-            let first = read(at: source + offset, width: 8)
-            let second = read(at: source + offset + 8, width: 8)
-            let interleaved = stereoPCM16Word(first, second, bias: bias)
-            // Restore sample order after the two-lane pack.
-            let packed = (interleaved & 0xffff_0000_0000_ffff)
-                | ((interleaved & 0x0000_0000_ffff_0000) << 16)
-                | ((interleaved & 0x0000_ffff_0000_0000) >> 16)
-            write(packed, at: destination + group * 8, width: 8)
+        if (source | destination).isMultiple(of: 8) {
+            let input = source >> 3
+            let output = destination >> 3
+            for group in 0..<groups {
+                let first = input + 2 * group
+                words[output + group] = monoPCM16Word(words[first], words[first + 1], bias: bias)
+            }
+        } else {
+            for group in 0..<groups {
+                let offset = group * 16
+                let first = read(at: source + offset, width: 8)
+                let second = read(at: source + offset + 8, width: 8)
+                write(monoPCM16Word(first, second, bias: bias), at: destination + group * 8, width: 8)
+            }
         }
         for frame in groups * 4..<frames {
             let sample = UInt32(truncatingIfNeeded: read(at: source + frame * 4, width: 4))
