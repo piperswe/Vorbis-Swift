@@ -31,7 +31,7 @@ matched all six packet and integer PCM checks byte for byte.
 - [Short decoder sample differences](results/original-to-combined-short-tolerance.txt)
 - [Earlier release samples](results/original-to-exact-silent-encoder-3s.txt) and [exact checks](results/original-to-exact-silent-encoder-parity.txt)
 
-## Selected release
+## Combined release
 
 The combined source is `b263639`. It includes checked inactive
 stereo analysis, a bounded stereo inverse transform, and aligned
@@ -135,3 +135,11 @@ continued to match Xiph packet for packet. The full 39-case decoder
 sample comparison retained the same Float32 and PCM16 limits.
 [Exact encoded streams](results/checked-surround-combined-packet-checks.txt)
 and [decoder sample differences](results/checked-surround-combined-pcm-tolerance.txt).
+
+The refined release repeated the sustained silence measurements in 13
+rounds. Swift used 0.91× Xiph CPU for stereo encoding, 0.97× for 5.1
+packet decoding, and 0.88× for 5.1 file decoding. All 2,589 encoded
+packets and both PCM16 outputs matched exactly.
+[Encoding samples](results/checked-surround-final-silence-encoder.txt),
+[decoding samples](results/checked-surround-final-silence-decode.txt),
+and [exact checks](results/checked-surround-final-silence-exact.txt).
