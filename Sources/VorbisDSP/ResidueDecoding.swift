@@ -1,6 +1,6 @@
 // Adapted from Xiph.Org libvorbis 1.3.7 lib/codebook.c and lib/res0.c. See LICENSE.
 
-struct ResidueCodebook {
+final class ResidueCodebook {
     let dimensions: Int
     let entries: Int
     let prefixLength: Int
