@@ -13,8 +13,15 @@ struct ToneMaskPlan {
     private static let curveCenter = Float(16)
     private static let noSeed = Float(-9999)
 
+    private struct MaskSpan {
+        let endPosition: Int
+        let endBin: Int
+    }
+
     private let curves: [ToneCurve]
     private let octave: [Int64]
+    private let maskSpans: [MaskSpan]
+    private let seedStart: Int
     private let threshold: [Float]
     private let firstOctave: Int64
     private let octaveShift: Int64
@@ -38,6 +45,8 @@ struct ToneMaskPlan {
         }
         self.lines = lines
         octave = try kernel.int64s(at: octaveAddress, count: count)
+        seedStart = Int(clamping: octave[0] &- firstOctave &- Int64(linesPerEighth >> 1))
+        maskSpans = try Self.makeMaskSpans(octave, start: seedStart, firstOctave: firstOctave, lines: lines)
         threshold = try kernel.floats(at: thresholdAddress, count: count)
         adjustment = try kernel.load(info + 4, Float.self)
         minimumAttenuation = try kernel.load(info + 8, Float.self)
@@ -98,7 +107,7 @@ struct ToneMaskPlan {
         }
 
         let runs = chaseSeedRuns(seeds)
-        try applySeedRuns(runs, to: &mask)
+        applySeedRuns(runs, to: &mask)
         return mask
     }
 
@@ -144,35 +153,48 @@ struct ToneMaskPlan {
         return stack
     }
 
-    private func applySeedRuns(_ runs: [SeedRun], to mask: inout [Float]) throws {
+    private static func makeMaskSpans(_ octave: [Int64], start: Int, firstOctave: Int64,
+                                      lines: Int) throws -> [MaskSpan] {
+        var spans: [MaskSpan] = []
+        var bin = 0
+        var position = start
+        while bin + 1 < octave.count {
+            let next = Int(clamping: ((octave[bin] &+ octave[bin + 1]) >> 1) &- firstOctave)
+            guard (0..<lines).contains(position), next < lines else { throw KernelFault.invalidAddress }
+            position = max(position, next)
+
+            let lastOctave = Int64(position) &+ firstOctave
+            let firstBin = bin
+            while bin < octave.count && octave[bin] <= lastOctave { bin += 1 }
+            guard bin > firstBin else { throw KernelFault.invalidReferenceState }
+            spans.append(MaskSpan(endPosition: position, endBin: bin))
+        }
+        return spans
+    }
+
+    private func applySeedRuns(_ runs: [SeedRun], to mask: inout [Float]) {
         var bin = 0
         var run = 0
-        var position = Int(clamping: octave[0] &- firstOctave &- Int64(linesPerEighth >> 1))
-        while bin + 1 < octave.count {
-            let lastBin = bin
-            let end = Int(clamping: ((octave[bin] &+ octave[bin + 1]) >> 1) &- firstOctave)
-            guard (0..<lines).contains(position), end < lines else { throw KernelFault.invalidAddress }
+        var position = seedStart
+        for span in maskSpans {
             while runs[run].index <= position { run += 1 }
             var minimum = runs[run].amplitude
             if minimum > absoluteLimit { minimum = absoluteLimit }
-            while position < end {
+            while position < span.endPosition {
                 if runs[run].index == position + 1 { run += 1 }
                 let seed = runs[run].amplitude
                 if (seed > Self.noSeed && seed < minimum) || minimum == Self.noSeed { minimum = seed }
-                position = min(end, runs[run].index - 1)
+                position = min(span.endPosition, runs[run].index - 1)
             }
-            let lastOctave = Int64(position) &+ firstOctave
-            while bin < octave.count && octave[bin] <= lastOctave {
-                if mask[bin] < minimum { mask[bin] = minimum }
-                bin += 1
+            for index in bin..<span.endBin {
+                if mask[index] < minimum { mask[index] = minimum }
             }
-            guard bin > lastBin else { throw KernelFault.invalidReferenceState }
+            bin = span.endBin
         }
 
         let minimum = runs[runs.count - 1].amplitude
-        while bin < mask.count {
-            if mask[bin] < minimum { mask[bin] = minimum }
-            bin += 1
+        for index in bin..<mask.count {
+            if mask[index] < minimum { mask[index] = minimum }
         }
     }
 }
