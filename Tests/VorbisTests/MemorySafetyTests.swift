@@ -113,6 +113,57 @@ final class MemorySafetyTests: XCTestCase {
         }
     }
 
+    func testStereoInverseOverlapMatchesSeparateChannelOverlap() throws {
+        let kernel = Kernel()
+        for size in [64, 256, 2048] {
+            let lookup = try kernel.allocate(32)
+            try kernel.port_mdct_init(lookup, Int32(size))
+            let plan = try kernel.mdctPlan(lookup)
+            let half = size / 2
+            let halfBytes = Int64(half * 4)
+            let leftBuffer = try kernel.allocate(2 * halfBytes + 16)
+            let rightBuffer = try kernel.allocate(2 * halfBytes + 16)
+            let sentinel = [UInt8](repeating: 0xac, count: Int(2 * halfBytes + 16))
+            let weights = (0..<half).map { Float($0 + 1) / Float(half + 1) }
+            let coefficients = (0..<half).map { Float(($0 % 101) - 50) / 32 }
+            let earlier = (0..<half).map { Float(($0 % 13) - 6) / 8 }
+            let reversed = Array(earlier.reversed())
+            let quiet = [Float](repeating: -.zero, count: half)
+            for (left, right) in [(coefficients, quiet), (quiet, coefficients)] {
+                let work = plan.inverseStereoWork(left, right)
+                let leftPCM = plan.inverse(left)
+                let rightPCM = plan.inverse(right)
+                let expectedLeft = earlier.indices.map { i in
+                    (earlier[i] * weights[half - 1 - i] + leftPCM[i] * weights[i]).bitPattern
+                }
+                let expectedRight = reversed.indices.map { i in
+                    (reversed[i] * weights[half - 1 - i] + rightPCM[i] * weights[i]).bitPattern
+                }
+                for (low, high) in [(8, 8 + halfBytes), (8 + halfBytes, 8)] {
+                    try kernel.write(sentinel, at: leftBuffer)
+                    try kernel.write(sentinel, at: rightBuffer)
+                    let previous = (left: leftBuffer + low, right: rightBuffer + high)
+                    let next = (left: leftBuffer + high, right: rightBuffer + low)
+                    try kernel.writeFloats(earlier, at: previous.left)
+                    try kernel.writeFloats(reversed, at: previous.right)
+                    try kernel.overlapStereoInverseWork(work, plan: plan, weights: weights,
+                                                        previous: previous, next: next)
+                    XCTAssertEqual(try kernel.floats(at: previous.left, count: half).map(\.bitPattern), expectedLeft)
+                    XCTAssertEqual(try kernel.floats(at: previous.right, count: half).map(\.bitPattern), expectedRight)
+                    XCTAssertEqual(try kernel.floats(at: next.left, count: half).map(\.bitPattern),
+                                   leftPCM.suffix(half).map(\.bitPattern))
+                    XCTAssertEqual(try kernel.floats(at: next.right, count: half).map(\.bitPattern),
+                                   rightPCM.suffix(half).map(\.bitPattern))
+                    for buffer in [leftBuffer, rightBuffer] {
+                        XCTAssertEqual(try kernel.bytes(at: buffer, count: 8), Array(sentinel.prefix(8)))
+                        XCTAssertEqual(try kernel.bytes(at: buffer + 2 * halfBytes + 8, count: 8),
+                                       Array(sentinel.suffix(8)))
+                    }
+                }
+            }
+        }
+    }
+
     func testPackedIntegersPreserveSliceOffsetsAndAdjacentBytes() throws {
         let kernel = Kernel()
         let buffer = try kernel.allocate(32)
