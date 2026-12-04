@@ -96,48 +96,11 @@ extension Kernel {
         }
 
         for (magnitude, angle) in plan.coupling.reversed() {
-            let first = magnitude * frames
-            let second = angle * frames
-            for bin in 0..<plan.codedEnd {
-                let m = samples[first + bin]
-                let a = samples[second + bin]
-                if a > 0 {
-                    samples[second + bin] = m > 0 ? m - a : m + a
-                } else {
-                    samples[first + bin] = m > 0 ? m + a : m - a
-                    samples[second + bin] = m
-                }
-            }
+            undoMappedCoupling(&samples, magnitude: magnitude * frames, angle: angle * frames,
+                               bins: 0..<plan.codedEnd)
         }
-
-        let gains: [Float]
-        if let cached = floorGains {
-            gains = cached
-        } else {
-            gains = try floats(at: tableBase, count: 256)
-            floorGains = gains
-        }
-        var deferred: DeferredFileSynthesis?
-        if let context = fileSynthesisContext, context.block == block, context.previousMode == mode {
-            deferred = DeferredFileSynthesis(plan: plan.mdct, destinations: outputs)
-            deferred?.work.reserveCapacity(channels)
-        }
-        for (channel, posts) in floorPosts.enumerated() {
-            let first = channel * frames
-            var spectrum: [Float]
-            if let posts {
-                spectrum = Array(samples[first..<first + frames])
-                plan.floors[channel].layout.applyGains(posts, gains: gains, count: plan.codedEnd, to: &spectrum)
-            } else {
-                spectrum = [Float](repeating: 0, count: frames)
-            }
-            if deferred != nil {
-                deferred?.work.append(plan.mdct.inverseWork(spectrum))
-            } else {
-                try writeInverseMDCT(spectrum, plan: plan.mdct, at: outputs[channel])
-            }
-        }
-        if let deferred { deferredFileSynthesis = deferred }
+        try finishFusedSynthesis(block, mode: mode, plan: plan.mdct, outputs: outputs, samples: samples,
+                                 floorPosts: floorPosts, codedEnd: plan.codedEnd) { plan.floors[$0].layout }
         return true
     }
 

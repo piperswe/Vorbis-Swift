@@ -97,18 +97,33 @@ extension Kernel {
         for step in magnitudes.indices.reversed() {
             let magnitude = Int(magnitudes[step]) * frames
             let angle = Int(angles[step]) * frames
-            for bin in coded {
-                let m = samples[magnitude + bin]
-                let a = samples[angle + bin]
-                if a > 0 {
-                    samples[angle + bin] = m > 0 ? m - a : m + a
-                } else {
-                    samples[magnitude + bin] = m > 0 ? m + a : m - a
-                    samples[angle + bin] = m
-                }
-            }
+            undoMappedCoupling(&samples, magnitude: magnitude, angle: angle, bins: coded)
         }
 
+        try finishFusedSynthesis(block, mode: mode, plan: mdct, outputs: outputs, samples: samples,
+                                 floorPosts: floorPosts, codedEnd: coded.upperBound) { _ in floorPlan.layout }
+        return true
+    }
+
+    @inline(__always)
+    func undoMappedCoupling(_ samples: inout [Float], magnitude: Int, angle: Int, bins: Range<Int>) {
+        for bin in bins {
+            let m = samples[magnitude + bin]
+            let a = samples[angle + bin]
+            if a > 0 {
+                samples[angle + bin] = m > 0 ? m - a : m + a
+            } else {
+                samples[magnitude + bin] = m > 0 ? m + a : m - a
+                samples[angle + bin] = m
+            }
+        }
+    }
+
+    @inline(__always)
+    func finishFusedSynthesis(_ block: Int64, mode: Int64, plan: MDCTPlan, outputs: [Int64],
+                              samples: [Float], floorPosts: [[Int32]?], codedEnd: Int,
+                              layout: (Int) -> FloorPacketLayout) throws {
+        let frames = plan.size / 2
         let gains: [Float]
         if let cached = floorGains {
             gains = cached
@@ -118,8 +133,8 @@ extension Kernel {
         }
         var deferred: DeferredFileSynthesis?
         if let context = fileSynthesisContext, context.block == block, context.previousMode == mode {
-            deferred = DeferredFileSynthesis(plan: mdct, destinations: outputs)
-            deferred?.work.reserveCapacity(channelCount)
+            deferred = DeferredFileSynthesis(plan: plan, destinations: outputs)
+            deferred?.work.reserveCapacity(outputs.count)
         }
         for (channel, posts) in floorPosts.enumerated() {
             let input: [Float]
@@ -127,18 +142,17 @@ extension Kernel {
                 let start = channel * frames
                 var spectrum = Array(samples[start..<start + frames])
                 // Uncoded bins hold positive zero, which stays zero under the floor gains.
-                floorPlan.layout.applyGains(posts, gains: gains, count: coded.upperBound, to: &spectrum)
+                layout(channel).applyGains(posts, gains: gains, count: codedEnd, to: &spectrum)
                 input = spectrum
             } else {
                 input = [Float](repeating: 0, count: frames)
             }
             if deferred != nil {
-                deferred?.work.append(mdct.inverseWork(input))
+                deferred?.work.append(plan.inverseWork(input))
             } else {
-                try writeInverseMDCT(input, plan: mdct, at: outputs[channel])
+                try writeInverseMDCT(input, plan: plan, at: outputs[channel])
             }
         }
         if let deferred { deferredFileSynthesis = deferred }
-        return true
     }
 }
