@@ -399,6 +399,69 @@ private struct RegionStorage: Sendable {
         }
     }
 
+    mutating func writeStereoInverseMDCT(_ work: [SIMD2<Float>], plan: MDCTPlan, left: Int, right: Int) {
+        let leftBase = left >> 3
+        let rightBase = right >> 3
+        let quarterWords = plan.size / 8
+        for pair in 0..<quarterWords {
+            let i = 4 * pair
+            let a = plan.inverseStereoRotation(work[i], work[i + 1], at: 2 * pair)
+            let b = plan.inverseStereoRotation(work[i + 2], work[i + 3], at: 2 * pair + 1)
+            writeInverseMDCTPair(SIMD2(a.first[0], b.first[0]), SIMD2(a.second[0], b.second[0]),
+                                 base: leftBase, pair: pair, quarterWords: quarterWords)
+            writeInverseMDCTPair(SIMD2(a.first[1], b.first[1]), SIMD2(a.second[1], b.second[1]),
+                                 base: rightBase, pair: pair, quarterWords: quarterWords)
+        }
+    }
+
+    @inline(__always)
+    private mutating func writeInverseMDCTPair(_ first: SIMD2<Float>, _ second: SIMD2<Float>,
+                                               base: Int, pair: Int, quarterWords: Int) {
+        let mirror = quarterWords - 1 - pair
+        // The inverse MDCT produces two mirrored pairs of quarters.
+        words[base + mirror] = UInt64(first[1].bitPattern) | UInt64(first[0].bitPattern) << 32
+        words[base + quarterWords + pair] = UInt64((-first[0]).bitPattern) | UInt64((-first[1]).bitPattern) << 32
+        words[base + 2 * quarterWords + mirror] = UInt64(second[1].bitPattern) | UInt64(second[0].bitPattern) << 32
+        words[base + 3 * quarterWords + pair] = UInt64(second[0].bitPattern) | UInt64(second[1].bitPattern) << 32
+    }
+
+    mutating func overlapStereoInverseWork(_ work: [SIMD2<Float>], plan: MDCTPlan, weights: [Float],
+                                           previous: (Int, Int), next: (Int, Int)) {
+        let quarterWords = plan.size / 8
+        let leftPrevious = previous.0 >> 3, rightPrevious = previous.1 >> 3
+        let leftNext = next.0 >> 3, rightNext = next.1 >> 3
+        for pair in 0..<quarterWords {
+            let i = pair * 4
+            let a = plan.inverseStereoRotation(work[i], work[i + 1], at: pair * 2)
+            let b = plan.inverseStereoRotation(work[i + 2], work[i + 3], at: pair * 2 + 1)
+            let mirror = quarterWords - 1 - pair
+            let forwardIndex = (quarterWords + pair) * 2
+            let inverseIndex = mirror * 2
+            let forward = SIMD2(weights[forwardIndex], weights[forwardIndex + 1])
+            let backward = SIMD2(weights[inverseIndex], weights[inverseIndex + 1])
+            overlapStereoPair(a, b, channel: 0, previous: leftPrevious, next: leftNext,
+                              first: mirror, second: quarterWords + pair, forward: forward, backward: backward)
+            overlapStereoPair(a, b, channel: 1, previous: rightPrevious, next: rightNext,
+                              first: mirror, second: quarterWords + pair, forward: forward, backward: backward)
+        }
+    }
+
+    @inline(__always)
+    private mutating func overlapStereoPair(
+        _ a: (first: SIMD2<Float>, second: SIMD2<Float>), _ b: (first: SIMD2<Float>, second: SIMD2<Float>),
+        channel: Int, previous: Int, next: Int, first: Int, second: Int,
+        forward: SIMD2<Float>, backward: SIMD2<Float>
+    ) {
+        let earlier = SIMD2(b.first[channel], a.first[channel])
+        let later = SIMD2(-a.first[channel], -b.first[channel])
+        words[previous + first] = blend(words[previous + first], previousWeights: SIMD2(forward.y, forward.x),
+                                        current: earlier, currentWeights: backward)
+        words[previous + second] = blend(words[previous + second], previousWeights: SIMD2(backward.y, backward.x),
+                                         current: later, currentWeights: forward)
+        words[next + first] = pack(b.second[channel], a.second[channel])
+        words[next + second] = pack(a.second[channel], b.second[channel])
+    }
+
     mutating func writeInverseMDCT(_ work: [SIMD4<Float>], plan: MDCTPlan, at start: Int) {
         let base = start >> 3
         let quarterWords = plan.size / 8
@@ -866,6 +929,30 @@ private struct MemoryRegion {
         }
         arena.packSixChannelPCM16(planes: starts, frames: frames, destination: destination, bias: signed ? 0 : 32768)
         return true
+    }
+
+    func writeStereoInverseWork(_ work: [SIMD2<Float>], plan: MDCTPlan, leftAt: Int64,
+                                rightAt: Int64) throws {
+        let count = plan.size * 4
+        let left = try position(leftAt, count: count)
+        let right = try position(rightAt, count: count)
+        guard (left | right).isMultiple(of: 8), abs(left - right) >= count else {
+            throw KernelFault.invalidAddress
+        }
+        arena.writeStereoInverseMDCT(work, plan: plan, left: left, right: right)
+    }
+
+    func overlapStereoInverseWork(_ work: [SIMD2<Float>], plan: MDCTPlan, weights: [Float],
+                                  previous: (left: Int64, right: Int64), next: (left: Int64, right: Int64)) throws {
+        let count = plan.size * 2
+        let first = (try position(previous.left, count: count), try position(previous.right, count: count))
+        let second = (try position(next.left, count: count), try position(next.right, count: count))
+        let positions = [first.0, first.1, second.0, second.1].sorted()
+        guard positions.allSatisfy({ $0.isMultiple(of: 8) }),
+              zip(positions, positions.dropFirst()).allSatisfy({ $1 - $0 >= count }) else {
+            throw KernelFault.invalidAddress
+        }
+        arena.overlapStereoInverseWork(work, plan: plan, weights: weights, previous: first, next: second)
     }
 
     func writeInverseWork(_ work: [SIMD4<Float>], plan: MDCTPlan, at address: Int64) throws {

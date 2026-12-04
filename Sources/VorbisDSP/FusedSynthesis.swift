@@ -4,6 +4,7 @@ struct DeferredFileSynthesis {
     let plan: MDCTPlan
     let destinations: [Int64]
     var work: [[SIMD4<Float>]] = []
+    var stereoWork: [SIMD2<Float>]?
 }
 
 extension Kernel {
@@ -26,6 +27,11 @@ extension Kernel {
     }
 
     func materializeFileSynthesis(_ deferred: DeferredFileSynthesis) throws {
+        if let stereo = deferred.stereoWork {
+            try writeStereoInverseWork(stereo, plan: deferred.plan, leftAt: deferred.destinations[0],
+                                       rightAt: deferred.destinations[1])
+            return
+        }
         for (channel, work) in deferred.work.enumerated() {
             try writeInverseWork(work, plan: deferred.plan, at: deferred.destinations[channel])
         }
@@ -131,22 +137,28 @@ extension Kernel {
             gains = try floats(at: tableBase, count: 256)
             floorGains = gains
         }
+        func spectrum(for channel: Int, posts: [Int32]?) -> [Float] {
+            guard let posts else { return [Float](repeating: 0, count: frames) }
+            let start = channel * frames
+            var input = Array(samples[start..<start + frames])
+            // Uncoded positive zeros stay zero under the floor gains.
+            layout(channel).applyGains(posts, gains: gains, count: codedEnd, to: &input)
+            return input
+        }
+
         var deferred: DeferredFileSynthesis?
         if let context = fileSynthesisContext, context.block == block, context.previousMode == mode {
             deferred = DeferredFileSynthesis(plan: plan, destinations: outputs)
-            deferred?.work.reserveCapacity(outputs.count)
         }
+        if var stereo = deferred, outputs.count == 2 {
+            stereo.stereoWork = plan.inverseStereoWork(spectrum(for: 0, posts: floorPosts[0]),
+                                                       spectrum(for: 1, posts: floorPosts[1]))
+            deferredFileSynthesis = stereo
+            return
+        }
+        deferred?.work.reserveCapacity(outputs.count)
         for (channel, posts) in floorPosts.enumerated() {
-            let input: [Float]
-            if let posts {
-                let start = channel * frames
-                var spectrum = Array(samples[start..<start + frames])
-                // Uncoded bins hold positive zero, which stays zero under the floor gains.
-                layout(channel).applyGains(posts, gains: gains, count: codedEnd, to: &spectrum)
-                input = spectrum
-            } else {
-                input = [Float](repeating: 0, count: frames)
-            }
+            let input = spectrum(for: channel, posts: posts)
             if deferred != nil {
                 deferred?.work.append(plan.inverseWork(input))
             } else {

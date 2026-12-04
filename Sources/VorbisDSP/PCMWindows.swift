@@ -77,6 +77,15 @@ extension Kernel {
         let outputPlanes = try load(state + 16, Int64.self)
         if let deferred = deferredFileSynthesis, fileSynthesisContext?.block == block {
             if previousLong == currentLong, deferred.plan.size == 2 * size {
+                if let stereo = deferred.stereoWork {
+                    let left = try load(outputPlanes, Int64.self)
+                    let right = try load(outputPlanes + 8, Int64.self)
+                    let nextStart = Int64(center) * 4
+                    try overlapStereoInverseWork(stereo, plan: deferred.plan, weights: weights,
+                                                 previous: (displaced(left, previousStart), displaced(right, previousStart)),
+                                                 next: (displaced(left, nextStart), displaced(right, nextStart)))
+                    return
+                }
                 for (channel, work) in deferred.work.enumerated() {
                     let output = try load(outputPlanes + Int64(channel) * 8, Int64.self)
                     try overlapInverseWork(work, plan: deferred.plan, weights: weights,

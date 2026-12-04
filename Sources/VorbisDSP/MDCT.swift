@@ -1,5 +1,32 @@
 // Adapted from Xiph.Org libvorbis 1.3.7 lib/mdct.c. See LICENSE.
 
+private protocol ButterflySample {
+    static func + (_ lhs: Self, _ rhs: Self) -> Self
+    static func - (_ lhs: Self, _ rhs: Self) -> Self
+    static func * (_ lhs: Self, _ rhs: Float) -> Self
+}
+
+private extension ButterflySample {
+    @inline(__always)
+    static func += (_ lhs: inout Self, _ rhs: Self) { lhs = lhs + rhs }
+}
+
+extension Float: ButterflySample {}
+extension SIMD2: ButterflySample where Scalar == Float {}
+
+private protocol ButterflyBuffer {
+    associatedtype Sample: ButterflySample
+    subscript(index: Int) -> Sample { get set }
+}
+
+extension SIMD32: ButterflyBuffer where Scalar == Float {
+    fileprivate typealias Sample = Float
+}
+
+extension Array: ButterflyBuffer where Element == SIMD2<Float> {
+    fileprivate typealias Sample = Element
+}
+
 struct MDCTPlan {
     let size: Int
     let trig: [Float]
@@ -37,7 +64,7 @@ struct MDCTPlan {
     private static let cosineThreePiOverEight: Float = 0.3826834323650898
 
     @inline(__always)
-    private static func butterfly8(_ values: inout SIMD32<Float>, at start: Int) {
+    private static func butterfly8<Buffer: ButterflyBuffer>(_ values: inout Buffer, at start: Int) {
         var r0 = values[start + 6] + values[start + 2]
         var r1 = values[start + 6] - values[start + 2]
         var r2 = values[start + 4] + values[start]
@@ -60,7 +87,7 @@ struct MDCTPlan {
     }
 
     @inline(__always)
-    private static func butterfly16(_ values: inout SIMD32<Float>, at start: Int) {
+    private static func butterfly16<Buffer: ButterflyBuffer>(_ values: inout Buffer, at start: Int) {
         var r0 = values[start + 1] - values[start + 9]
         var r1 = values[start] - values[start + 8]
 
@@ -95,66 +122,66 @@ struct MDCTPlan {
     }
 
     @inline(__always)
-    private static func butterflyTile(_ values: inout SIMD32<Float>) {
-        var r0 = values[30] - values[14]
-        var r1 = values[31] - values[15]
+    private static func butterflyTile<Buffer: ButterflyBuffer>(_ values: inout Buffer, at start: Int) {
+        var r0 = values[start + 30] - values[start + 14]
+        var r1 = values[start + 31] - values[start + 15]
 
-        values[30] += values[14]
-        values[31] += values[15]
-        values[14] = r0
-        values[15] = r1
+        values[start + 30] += values[start + 14]
+        values[start + 31] += values[start + 15]
+        values[start + 14] = r0
+        values[start + 15] = r1
 
-        r0 = values[28] - values[12]
-        r1 = values[29] - values[13]
-        values[28] += values[12]
-        values[29] += values[13]
-        values[12] = r0 * cosinePiOverEight - r1 * cosineThreePiOverEight
-        values[13] = r0 * cosineThreePiOverEight + r1 * cosinePiOverEight
+        r0 = values[start + 28] - values[start + 12]
+        r1 = values[start + 29] - values[start + 13]
+        values[start + 28] += values[start + 12]
+        values[start + 29] += values[start + 13]
+        values[start + 12] = r0 * cosinePiOverEight - r1 * cosineThreePiOverEight
+        values[start + 13] = r0 * cosineThreePiOverEight + r1 * cosinePiOverEight
 
-        r0 = values[26] - values[10]
-        r1 = values[27] - values[11]
-        values[26] += values[10]
-        values[27] += values[11]
-        values[10] = (r0 - r1) * cosinePiOverFour
-        values[11] = (r0 + r1) * cosinePiOverFour
+        r0 = values[start + 26] - values[start + 10]
+        r1 = values[start + 27] - values[start + 11]
+        values[start + 26] += values[start + 10]
+        values[start + 27] += values[start + 11]
+        values[start + 10] = (r0 - r1) * cosinePiOverFour
+        values[start + 11] = (r0 + r1) * cosinePiOverFour
 
-        r0 = values[24] - values[8]
-        r1 = values[25] - values[9]
-        values[24] += values[8]
-        values[25] += values[9]
-        values[8] = r0 * cosineThreePiOverEight - r1 * cosinePiOverEight
-        values[9] = r1 * cosineThreePiOverEight + r0 * cosinePiOverEight
+        r0 = values[start + 24] - values[start + 8]
+        r1 = values[start + 25] - values[start + 9]
+        values[start + 24] += values[start + 8]
+        values[start + 25] += values[start + 9]
+        values[start + 8] = r0 * cosineThreePiOverEight - r1 * cosinePiOverEight
+        values[start + 9] = r1 * cosineThreePiOverEight + r0 * cosinePiOverEight
 
-        r0 = values[22] - values[6]
-        r1 = values[7] - values[23]
-        values[22] += values[6]
-        values[23] += values[7]
-        values[6] = r1
-        values[7] = r0
+        r0 = values[start + 22] - values[start + 6]
+        r1 = values[start + 7] - values[start + 23]
+        values[start + 22] += values[start + 6]
+        values[start + 23] += values[start + 7]
+        values[start + 6] = r1
+        values[start + 7] = r0
 
-        r0 = values[4] - values[20]
-        r1 = values[5] - values[21]
-        values[20] += values[4]
-        values[21] += values[5]
-        values[4] = r1 * cosinePiOverEight + r0 * cosineThreePiOverEight
-        values[5] = r1 * cosineThreePiOverEight - r0 * cosinePiOverEight
+        r0 = values[start + 4] - values[start + 20]
+        r1 = values[start + 5] - values[start + 21]
+        values[start + 20] += values[start + 4]
+        values[start + 21] += values[start + 5]
+        values[start + 4] = r1 * cosinePiOverEight + r0 * cosineThreePiOverEight
+        values[start + 5] = r1 * cosineThreePiOverEight - r0 * cosinePiOverEight
 
-        r0 = values[2] - values[18]
-        r1 = values[3] - values[19]
-        values[18] += values[2]
-        values[19] += values[3]
-        values[2] = (r1 + r0) * cosinePiOverFour
-        values[3] = (r1 - r0) * cosinePiOverFour
+        r0 = values[start + 2] - values[start + 18]
+        r1 = values[start + 3] - values[start + 19]
+        values[start + 18] += values[start + 2]
+        values[start + 19] += values[start + 3]
+        values[start + 2] = (r1 + r0) * cosinePiOverFour
+        values[start + 3] = (r1 - r0) * cosinePiOverFour
 
-        r0 = values[0] - values[16]
-        r1 = values[1] - values[17]
-        values[16] += values[0]
-        values[17] += values[1]
-        values[0] = r1 * cosineThreePiOverEight + r0 * cosinePiOverEight
-        values[1] = r1 * cosinePiOverEight - r0 * cosineThreePiOverEight
+        r0 = values[start] - values[start + 16]
+        r1 = values[start + 1] - values[start + 17]
+        values[start + 16] += values[start]
+        values[start + 17] += values[start + 1]
+        values[start] = r1 * cosineThreePiOverEight + r0 * cosinePiOverEight
+        values[start + 1] = r1 * cosinePiOverEight - r0 * cosineThreePiOverEight
 
-        butterfly16(&values, at: 0)
-        butterfly16(&values, at: 16)
+        butterfly16(&values, at: start)
+        butterfly16(&values, at: start + 16)
     }
 
     private static func butterfly32(_ values: inout [SIMD4<Float>], at start: Int) {
@@ -168,7 +195,7 @@ struct MDCTPlan {
             values[start + 6][0], values[start + 6][1], values[start + 6][2], values[start + 6][3],
             values[start + 7][0], values[start + 7][1], values[start + 7][2], values[start + 7][3]
         )
-        butterflyTile(&tile)
+        butterflyTile(&tile, at: 0)
         values[start] = SIMD4(tile[0], tile[1], tile[2], tile[3])
         values[start + 1] = SIMD4(tile[4], tile[5], tile[6], tile[7])
         values[start + 2] = SIMD4(tile[8], tile[9], tile[10], tile[11])
@@ -354,6 +381,101 @@ struct MDCTPlan {
             output[half - 2 - first] = rotated[3]
         }
         return output
+    }
+
+    @inline(__always)
+    private func stereoButterfly(_ values: inout [SIMD2<Float>], at start: Int, count: Int, trigStep: Int) {
+        let half = count / 2
+        var trigIndex = 0
+        for index in stride(from: start + half - 2, through: start, by: -2) {
+            let upper = index + half
+            let r0 = values[upper] - values[index]
+            let r1 = values[upper + 1] - values[index + 1]
+            values[upper] += values[index]
+            values[upper + 1] += values[index + 1]
+            let cosine = trig[trigIndex]
+            let sine = trig[trigIndex + 1]
+            values[index] = r1 * sine + r0 * cosine
+            values[index + 1] = r1 * cosine - r0 * sine
+            trigIndex += trigStep
+        }
+    }
+
+    private func stereoButterflies(_ values: inout [SIMD2<Float>]) {
+        let half = size / 2
+        let stages = size.trailingZeroBitCount - 5
+        for stage in 0..<(stages - 1) {
+            let count = half >> stage
+            for start in stride(from: half, to: size, by: count) {
+                stereoButterfly(&values, at: start, count: count, trigStep: 4 << stage)
+            }
+        }
+        for start in stride(from: half, to: size, by: 32) {
+            Self.butterflyTile(&values, at: start)
+        }
+    }
+
+    private func reverseStereoBits(_ values: inout [SIMD2<Float>]) {
+        let half = size / 2
+        let quarter = size / 4
+        for index in stride(from: 0, to: quarter, by: 2) {
+            let x0 = half + bitReversal[index]
+            let x1 = half + bitReversal[index + 1]
+            let t = size + index
+            let r0 = values[x0 + 1] - values[x1 + 1]
+            let r1 = values[x0] + values[x1]
+            let r2 = r1 * trig[t] + r0 * trig[t + 1]
+            let r3 = r1 * trig[t + 1] - r0 * trig[t]
+            let average0 = (values[x0 + 1] + values[x1 + 1]) * 0.5
+            let average1 = (values[x0] - values[x1]) * 0.5
+            let reverse = half - (index & ~3) - 4 + (2 - (index & 2))
+            values[index] = average0 + r2
+            values[index + 1] = average1 + r3
+            values[reverse] = average0 - r2
+            values[reverse + 1] = r3 - average1
+        }
+    }
+
+    func inverseStereoWork(_ left: [Float], _ right: [Float]) -> [SIMD2<Float>] {
+        let half = size / 2
+        let quarter = size / 4
+        let threeQuarters = half + quarter
+        var output = [SIMD2<Float>](repeating: .zero, count: size)
+        for index in 0..<(size / 16) {
+            let i = half - 7 - 8 * index
+            let o = threeQuarters - 4 - 4 * index
+            let t = quarter + 4 * index
+            output[o] = negated(SIMD2(left[i + 2], right[i + 2])) * trig[t + 3] - SIMD2(left[i], right[i]) * trig[t + 2]
+            output[o + 1] = SIMD2(left[i], right[i]) * trig[t + 3] - SIMD2(left[i + 2], right[i + 2]) * trig[t + 2]
+            output[o + 2] = negated(SIMD2(left[i + 6], right[i + 6])) * trig[t + 1] - SIMD2(left[i + 4], right[i + 4]) * trig[t]
+            output[o + 3] = SIMD2(left[i + 4], right[i + 4]) * trig[t + 1] - SIMD2(left[i + 6], right[i + 6]) * trig[t]
+
+            let evenInput = i - 1
+            let evenOutput = threeQuarters + 4 * index
+            let evenTrig = quarter - 4 - 4 * index
+            output[evenOutput] = SIMD2(left[evenInput + 4], right[evenInput + 4]) * trig[evenTrig + 3] + SIMD2(left[evenInput + 6], right[evenInput + 6]) * trig[evenTrig + 2]
+            output[evenOutput + 1] = SIMD2(left[evenInput + 4], right[evenInput + 4]) * trig[evenTrig + 2] - SIMD2(left[evenInput + 6], right[evenInput + 6]) * trig[evenTrig + 3]
+            output[evenOutput + 2] = SIMD2(left[evenInput], right[evenInput]) * trig[evenTrig + 1] + SIMD2(left[evenInput + 2], right[evenInput + 2]) * trig[evenTrig]
+            output[evenOutput + 3] = SIMD2(left[evenInput], right[evenInput]) * trig[evenTrig] - SIMD2(left[evenInput + 2], right[evenInput + 2]) * trig[evenTrig + 1]
+        }
+
+        stereoButterflies(&output)
+        reverseStereoBits(&output)
+        return output
+    }
+
+    @inline(__always)
+    private func negated(_ samples: SIMD2<Float>) -> SIMD2<Float> {
+        SIMD2(-samples[0], -samples[1])
+    }
+
+    @inline(__always)
+    func inverseStereoRotation(_ a: SIMD2<Float>, _ b: SIMD2<Float>, at index: Int)
+        -> (first: SIMD2<Float>, second: SIMD2<Float>) {
+        let t = size / 2 + 2 * index
+        let cosine = trig[t]
+        let sine = trig[t + 1]
+        return (a * sine - b * cosine, negated(a * cosine + b * sine))
     }
 }
 
