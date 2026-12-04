@@ -128,6 +128,8 @@ def emit(name, f):
                 if isinstance(token,str) and token.startswith('%') and token[1:] in origins:
                     used.add(token[1:])
                     if origins[token[1:]][0] != b or i['op']=='phi': shared.add(token[1:])
+    if name == 'mapping0_forward':
+        lines.append('    var pendingNoise: (source: Int64, mask: [Float])?')
     spectrum_locals = {'add97', 'conv43', 'global_ampmax_1', 'inc', 'inc160',
                        'j_0', 'j_1', 'scale', 'temp', 'value225', 'value88'}
     for n in sorted(shared):
@@ -286,6 +288,10 @@ def emit(name, f):
                         '_make_words': 'makeCodewords',
                         '_vp_offset_and_mix': 'mixNoiseAndTone',
                     }.get(callee_name, fn(callee_name))
+                    if name == 'mapping0_forward' and callee_name == '_vp_noisemask':
+                        callee = 'estimateMappingNoise'
+                        passed.extend(['block: v_vb', 'blockSize: v_value16', 'channels: v_i_0',
+                                       'channel: v_i_1', 'tone: v_call123', 'pending: &pendingNoise'])
                     if callee_name == '_vp_couple_quantize_normalize':
                         tables = [insn['args'][0] for _, block in functions[callee_name]['blocks']
                                   for insn in block if insn['op'] == 'getelementptr'

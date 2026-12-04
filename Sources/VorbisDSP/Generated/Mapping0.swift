@@ -2,6 +2,7 @@
 // Reference unit: lib/mapping0.c
 extension Kernel {
     func port_mapping0_forward(_ v_vb: Int64) throws -> Int32 {
+        var pendingNoise: (source: Int64, mask: [Float])?
         var v_add_ptr139: Int64 = 0
         var v_add_ptr22: Int64 = 0
         var v_call: Int64 = 0
@@ -194,7 +195,7 @@ extension Kernel {
                 block = 17
                 continue
             case 17: // for.end161
-                try estimateNoiseMask(v_add_ptr22, v_add_ptr139, v_call119)
+                try estimateMappingNoise(v_add_ptr22, v_add_ptr139, v_call119, block: v_vb, blockSize: v_value16, channels: v_i_0, channel: v_i_1, tone: v_call123, pending: &pendingNoise)
                 let v_idxprom162: Int64 = Int64(truncatingIfNeeded: v_i_1)
                 let v_arrayidx163: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom162), 4)))
                 let v_value296: Float = try load(v_arrayidx163, Float.self)
