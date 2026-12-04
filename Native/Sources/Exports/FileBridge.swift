@@ -148,7 +148,9 @@ extension NativeBridge {
             }
         }
         entry.fileHeaderState = headerState
-        for (key, offset) in [("offsets", 72), ("data", 80), ("serials", 88), ("lengths", 96)] {
+        // File setup owns these arrays. A successful read in the same link does not replace them.
+        let indexFields = refreshMetadata ? [("offsets", 72), ("data", 80), ("serials", 88), ("lengths", 96)] : []
+        for (key, offset) in indexFields {
             let base = try kernel.load(file + Int64(offset), Int64.self)
             if entry.fileArrayBases[key] == base { continue }
             entry.fileArrayBases[key] = base
