@@ -8,6 +8,12 @@ private func decibels(_ sample: Float) -> Float {
     Float(sample.bitPattern & 0x7fff_ffff) * Float(bitPattern: 893429953) - Float(bitPattern: 1144989552)
 }
 
+@inline(__always)
+private func analysisLevel(_ real: Float, _ imaginary: Float, scale: Float) -> Float {
+    let power = real * real + imaginary * imaginary
+    return Float(Double(scale + 0.5 * decibels(power)) + decibelCorrection)
+}
+
 extension Kernel {
     func analyzeChannel(_ block: Int64, _ backend: Int64, _ setup: Int64, _ size: Int32,
                         _ channel: Int32, _ workPlanes: Int64, _ mdctPlanes: Int64,
@@ -81,10 +87,38 @@ extension Kernel {
         let second = try transformInput(right, offset: 8)
         let input = first.samples.indices.map { SIMD2(first.samples[$0], second.samples[$0]) }
         let spectrum = fft.transformPaired(consume input)
-        let leftPeak = try storeAnalysisSpectrum(spectrum.map { $0.x }, coefficients: first.coefficients,
-                                                 at: left, localPeaks: localPeaks, channel: 0)
-        let rightPeak = try storeAnalysisSpectrum(spectrum.map { $0.y }, coefficients: second.coefficients,
-                                                  at: right, localPeaks: localPeaks, channel: 1)
+        let half = count / 2
+        let scale = Float(Double(decibels(4 / Float(count))) + decibelCorrection)
+        let dcLeft = Float(Double(scale + decibels(spectrum[0].x)) + decibelCorrection)
+        let dcRight = Float(Double(scale + decibels(spectrum[0].y)) + decibelCorrection)
+        var leftPeak = dcLeft
+        var rightPeak = dcRight
+        var leftLevels: [Float] = []
+        var rightLevels: [Float] = []
+        leftLevels.reserveCapacity(count)
+        rightLevels.reserveCapacity(count)
+        leftLevels.append(dcLeft)
+        rightLevels.append(dcRight)
+        for bin in 1..<half {
+            let real = spectrum[2 * bin - 1]
+            let imaginary = spectrum[2 * bin]
+            let leftLevel = analysisLevel(real.x, imaginary.x, scale: scale)
+            let rightLevel = analysisLevel(real.y, imaginary.y, scale: scale)
+            leftLevels.append(leftLevel)
+            rightLevels.append(rightLevel)
+            if leftLevel > leftPeak { leftPeak = leftLevel }
+            if rightLevel > rightPeak { rightPeak = rightLevel }
+        }
+        for bin in 0..<half {
+            leftLevels.append(Float(Double(decibels(first.coefficients[bin])) + decibelCorrection))
+            rightLevels.append(Float(Double(decibels(second.coefficients[bin])) + decibelCorrection))
+        }
+        if leftPeak > 0 { leftPeak = 0 }
+        if rightPeak > 0 { rightPeak = 0 }
+        try writeFloats(leftLevels, at: left)
+        try store(localPeaks, leftPeak)
+        try writeFloats(rightLevels, at: right)
+        try store(displaced(localPeaks, 4), rightPeak)
         return (leftPeak, rightPeak)
     }
 
@@ -100,8 +134,7 @@ extension Kernel {
         for bin in 1..<coefficients.count {
             let real = spectrum[2 * bin - 1]
             let imaginary = spectrum[2 * bin]
-            let power = real * real + imaginary * imaginary
-            let level = Float(Double(scale + 0.5 * decibels(power)) + decibelCorrection)
+            let level = analysisLevel(real, imaginary, scale: scale)
             spectrum[bin] = level
             if level > peak { peak = level }
         }
