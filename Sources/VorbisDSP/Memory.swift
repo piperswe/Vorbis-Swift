@@ -58,6 +58,11 @@ private struct RegionStorage: Sendable {
         words = .init(repeating: 0, count: count / 8 + (count % 8 == 0 ? 0 : 1))
     }
 
+    init(bytes: [UInt8]) {
+        count = bytes.count
+        words = packedLittleEndianWords(bytes)
+    }
+
     @inline(__always) private func mask(_ width: Int) -> UInt64 {
         UInt64.max >> ((8 - width) * 8)
     }
@@ -1317,8 +1322,7 @@ private struct MemoryRegion {
             return try Data(contentsOf: url)
         }
         let setup = try resource("Setup")
-        var result = RegionStorage(count: setup.count)
-        result.writeBytes(Array(setup), at: 0)
+        var result = RegionStorage(bytes: Array(setup))
         let relocations = Array(try resource("Relocations"))
         guard relocations.count % 8 == 0 else { throw KernelFault.invalidReferenceState }
         func word(at offset: Int) -> UInt32 {

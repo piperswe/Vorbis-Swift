@@ -10,28 +10,7 @@ struct PacketBitReader {
     }
 
     init(bytes: [UInt8]) {
-        let whole = bytes.count & ~7
-        var packed: [UInt64] = []
-        packed.reserveCapacity(bytes.count / 8 + (whole == bytes.count ? 0 : 1))
-        for offset in stride(from: 0, to: whole, by: 8) {
-            let low = UInt64(bytes[offset])
-                | (UInt64(bytes[offset + 1]) << 8)
-                | (UInt64(bytes[offset + 2]) << 16)
-                | (UInt64(bytes[offset + 3]) << 24)
-            let high = UInt64(bytes[offset + 4])
-                | (UInt64(bytes[offset + 5]) << 8)
-                | (UInt64(bytes[offset + 6]) << 16)
-                | (UInt64(bytes[offset + 7]) << 24)
-            packed.append(low | (high << 32))
-        }
-        if whole < bytes.count {
-            var tail: UInt64 = 0
-            for offset in whole..<bytes.count {
-                tail |= UInt64(bytes[offset]) << ((offset - whole) * 8)
-            }
-            packed.append(tail)
-        }
-        self.init(words: packed, byteCount: bytes.count)
+        self.init(words: packedLittleEndianWords(bytes), byteCount: bytes.count)
     }
 
     var byteCount: Int {
@@ -66,4 +45,29 @@ struct PacketBitReader {
         advance(bits: result == nil ? -1 : bits)
         return result
     }
+}
+
+func packedLittleEndianWords(_ bytes: [UInt8]) -> [UInt64] {
+    let whole = bytes.count & ~7
+    var packed: [UInt64] = []
+    packed.reserveCapacity(bytes.count / 8 + (whole == bytes.count ? 0 : 1))
+    for offset in stride(from: 0, to: whole, by: 8) {
+        let low = UInt64(bytes[offset])
+            | (UInt64(bytes[offset + 1]) << 8)
+            | (UInt64(bytes[offset + 2]) << 16)
+            | (UInt64(bytes[offset + 3]) << 24)
+        let high = UInt64(bytes[offset + 4])
+            | (UInt64(bytes[offset + 5]) << 8)
+            | (UInt64(bytes[offset + 6]) << 16)
+            | (UInt64(bytes[offset + 7]) << 24)
+        packed.append(low | (high << 32))
+    }
+    if whole < bytes.count {
+        var tail: UInt64 = 0
+        for offset in whole..<bytes.count {
+            tail |= UInt64(bytes[offset]) << ((offset - whole) * 8)
+        }
+        packed.append(tail)
+    }
+    return packed
 }
