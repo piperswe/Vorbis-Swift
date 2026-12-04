@@ -143,6 +143,7 @@ def emit(name, f):
                     if origins[token[1:]][0] != b or i['op']=='phi': shared.add(token[1:])
     if name == 'mapping0_forward':
         lines.append('    var pendingNoise: (source: Int64, mask: [Float])?')
+        lines.append('    var silentStereoSpectrum = false')
     if name == '_fetch_and_process_packet':
         lines.append('    var preparedReader: PacketBitReader?')
     spectrum_locals = {'add97', 'conv43', 'global_ampmax_1', 'inc', 'inc160',
@@ -170,6 +171,14 @@ def emit(name, f):
             continue
         if many: lines.append('        case '+str(ids[b])+': // '+b)
         start = len(lines)
+        if name == 'mapping0_forward' and b == 'for.end161':
+            lines += [
+                indent + 'if silentStereoSpectrum,',
+                indent + '   try silentStereoFloorIsAbsent(v_value8, backend: v_value12, mapping: v_value53, submap: v_value250) {',
+                indent + '    block = ' + str(ids['for.inc262']),
+                indent + '    continue',
+                indent + '}',
+            ]
         if name == 'mapping0_forward' and b == 'for.cond':
             lines += [
                 indent + 'let v_channels23: Int64 = try displaced(v_value6, 4)',
@@ -178,6 +187,7 @@ def emit(name, f):
                 indent + '   let peaks = try analyzeStereoChannels(v_vb, v_value12, v_value8, v_value16, v_call10, v_call, v_value44) {',
                 indent + '    if peaks.left > v_global_ampmax_0 { v_global_ampmax_0 = peaks.left }',
                 indent + '    if peaks.right > v_global_ampmax_0 { v_global_ampmax_0 = peaks.right }',
+                indent + '    silentStereoSpectrum = peaks.silent',
                 indent + '    v_i_0 = 2',
                 indent + '    block = ' + str(ids['for.end115']),
                 indent + '    continue',

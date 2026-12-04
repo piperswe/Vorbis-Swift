@@ -3,6 +3,7 @@
 extension Kernel {
     func port_mapping0_forward(_ v_vb: Int64) throws -> Int32 {
         var pendingNoise: (source: Int64, mask: [Float])?
+        var silentStereoSpectrum = false
         var v_add_ptr139: Int64 = 0
         var v_add_ptr22: Int64 = 0
         var v_call: Int64 = 0
@@ -135,6 +136,7 @@ extension Kernel {
                    let peaks = try analyzeStereoChannels(v_vb, v_value12, v_value8, v_value16, v_call10, v_call, v_value44) {
                     if peaks.left > v_global_ampmax_0 { v_global_ampmax_0 = peaks.left }
                     if peaks.right > v_global_ampmax_0 { v_global_ampmax_0 = peaks.right }
+                    silentStereoSpectrum = peaks.silent
                     v_i_0 = 2
                     block = 12
                     continue
@@ -203,6 +205,11 @@ extension Kernel {
                 block = 17
                 continue
             case 17: // for.end161
+                if silentStereoSpectrum,
+                   try silentStereoFloorIsAbsent(v_value8, backend: v_value12, mapping: v_value53, submap: v_value250) {
+                    block = 25
+                    continue
+                }
                 try estimateMappingNoise(v_add_ptr22, v_add_ptr139, v_call119, block: v_vb, blockSize: v_value16, channels: v_i_0, channel: v_i_1, tone: v_call123, pending: &pendingNoise)
                 let v_idxprom162: Int64 = Int64(truncatingIfNeeded: v_i_1)
                 let v_arrayidx163: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom162), 4)))

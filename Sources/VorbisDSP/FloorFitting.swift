@@ -1,5 +1,7 @@
 // Adapted from Xiph.Org libvorbis 1.3.7 lib/floor1.c. See LICENSE.
 
+let floorFitQuantizationScale = Float(bitPattern: 1089080993)
+
 private struct FloorFitSums {
     var x: Int32 = 0
     var y: Int32 = 0
@@ -89,7 +91,7 @@ private struct FloorFit {
     func fit(mask: [Float], mdct: [Float]) throws -> [Int32]? {
         func quantize(_ bin: Int) -> UInt16 {
             let sample = mask[bin]
-            let scaled = sample * Float(bitPattern: 1089080993) + 1023.5
+            let scaled = sample * floorFitQuantizationScale + 1023.5
             let level: UInt16
             if scaled > 0, scaled < 2_147_483_648 {
                 level = scaled >= 1023 ? Self.levelMask : UInt16(scaled)

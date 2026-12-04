@@ -57,7 +57,7 @@ extension Kernel {
 
     func analyzeStereoChannels(_ block: Int64, _ backend: Int64, _ setup: Int64, _ size: Int32,
                                _ workPlanes: Int64, _ mdctPlanes: Int64, _ localPeaks: Int64) throws
-        -> (left: Float, right: Float)? {
+        -> (left: Float, right: Float, silent: Bool)? {
         let count = Int(size)
         let current = try load(block + 56, Int64.self)
         let previous = current == 0 ? 0 : try load(block + 48, Int64.self)
@@ -115,7 +115,7 @@ extension Kernel {
             try store(localPeaks, silence.peak)
             try writeFloats(silence.levels, at: right)
             try store(displaced(localPeaks, 4), silence.peak)
-            return (silence.peak, silence.peak)
+            return (silence.peak, silence.peak, true)
         }
         let leftCoefficients = mdct.forward(first.samples)
         let rightCoefficients = mdct.forward(second.samples)
@@ -153,7 +153,25 @@ extension Kernel {
         try store(localPeaks, leftPeak)
         try writeFloats(rightLevels, at: right)
         try store(displaced(localPeaks, 4), rightPeak)
-        return (leftPeak, rightPeak)
+        return (leftPeak, rightPeak, false)
+    }
+
+    func silentStereoFloorIsAbsent(_ setup: Int64, backend: Int64, mapping: Int64,
+                                   submap: Int32) throws -> Bool {
+        guard (0..<16).contains(submap) else { return false }
+        let floor = Int64(try load(mapping + 1028 + Int64(submap) * 4, Int32.self))
+        let count = Int64(try load(setup + 24, Int32.self))
+        guard count > 0, (0..<count).contains(floor), try load(setup + 1320 + floor * 4, Int32.self) == 1 else {
+            return false
+        }
+        let lookups = try load(backend + 88, Int64.self)
+        let lookup = try load(lookups + floor * 8, Int64.self)
+        let info = try load(lookup + 1296, Int64.self)
+        let attenuation = try load(info + 1112, Float.self)
+        let logMDCT = Float(Double(decibels(0)) + decibelCorrection)
+        let loudestAudibleMask = logMDCT + attenuation
+        // A floor fit requires an audible bin with a nonzero quantized level.
+        return loudestAudibleMask * floorFitQuantizationScale + 1023.5 < 1
     }
 
     @inline(__always)
