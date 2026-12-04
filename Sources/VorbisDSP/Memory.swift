@@ -73,6 +73,30 @@ private struct RegionStorage: Sendable {
         }
     }
 
+    func readSymmetricWindow(at start: Int, weights: [Float]) -> [Float] {
+        let count = weights.count * 2
+        let begin = start >> 3
+        var result = [Float](repeating: 0, count: count)
+        for pair in 0..<(weights.count / 2) {
+            let first = pair * 2
+            let last = count - first - 2
+            let leftWord = words[begin + pair]
+            let rightWord = words[begin + last / 2]
+            let left = SIMD2(Float(bitPattern: UInt32(truncatingIfNeeded: leftWord)),
+                             Float(bitPattern: UInt32(leftWord >> 32)))
+            let right = SIMD2(Float(bitPattern: UInt32(truncatingIfNeeded: rightWord)),
+                              Float(bitPattern: UInt32(rightWord >> 32)))
+            let weight = SIMD2(weights[first], weights[first + 1])
+            let forward = left * weight
+            let backward = right * SIMD2(weight[1], weight[0])
+            result[first] = forward[0]
+            result[first + 1] = forward[1]
+            result[last] = backward[0]
+            result[last + 1] = backward[1]
+        }
+        return result
+    }
+
     func readWords(at start: Int, byteCount: Int) -> [UInt64] {
         let count = byteCount / 8 + (byteCount.isMultiple(of: 8) ? 0 : 1)
         if start.isMultiple(of: 8) {
@@ -892,6 +916,14 @@ private struct MemoryRegion {
             samples[i] = samples[i] * weights[weights.count - 1 - i] + next[i] * weights[i]
         }
         try writeFloats(samples, at: previous)
+    }
+
+    func readSymmetricWindow(at address: Int64, weights: [Float]) throws -> [Float]? {
+        guard (32...4096).contains(weights.count), weights.count.isMultiple(of: 2),
+              address >> 32 != 1 else { return nil }
+        let start = try position(address, count: weights.count * 8)
+        guard start.isMultiple(of: 8) else { return nil }
+        return arena.readSymmetricWindow(at: start, weights: weights)
     }
 
     func packMonoPCM16(source: Int64, frames: Int, output: Int64, signed: Bool) throws -> Bool {

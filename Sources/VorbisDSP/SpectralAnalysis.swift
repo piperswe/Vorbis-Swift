@@ -28,8 +28,8 @@ extension Kernel {
         try store(displaced(workPlanes, channelOffset), work)
         let mdct = try port__vorbis_block_alloc(block, bytes)
         try store(displaced(mdctPlanes, channelOffset), mdct)
-        var samples = try floats(at: pcm, count: count)
-        try applyAnalysisWindow(&samples, setup: setup, windows: backend + 8, previous: previous, next: next)
+        let samples = try windowedAnalysisSamples(pcm, count: count, setup: setup, windows: backend + 8,
+                                                  previous: previous, next: next)
 
         let transforms = try load(backend + 16 + current * 8, Int64.self)
         let mdctPlan = try mdctPlan(load(transforms, Int64.self))
@@ -60,12 +60,12 @@ extension Kernel {
         return peak
     }
 
-    private func applyAnalysisWindow(_ samples: inout [Float], setup: Int64, windows: Int64,
-                                     previous: Int64, next: Int64) throws {
+    private func windowedAnalysisSamples(_ pcm: Int64, count: Int, setup: Int64, windows: Int64,
+                                         previous: Int64, next: Int64) throws -> [Float] {
         let previousSize = try load(setup + previous * 8, Int64.self)
         let nextSize = try load(setup + next * 8, Int64.self)
         guard (64...8192).contains(previousSize), (64...8192).contains(nextSize),
-              previousSize <= samples.count, nextSize <= samples.count,
+              previousSize <= count, nextSize <= count,
               previousSize.nonzeroBitCount == 1, nextSize.nonzeroBitCount == 1 else {
             throw KernelFault.invalidReferenceState
         }
@@ -77,6 +77,11 @@ extension Kernel {
         let leftCount = Int(previousSize) / 2
         let rightCount = Int(nextSize) / 2
         let left = try windowWeights(leftIndex, count: leftCount)
+        if previousSize == count, nextSize == count, leftIndex == rightIndex,
+           let windowed = try readSymmetricWindow(at: pcm, weights: left) {
+            return windowed
+        }
+        var samples = try floats(at: pcm, count: count)
         let right: [Float]
         if leftIndex == rightIndex && leftCount == rightCount {
             right = left
@@ -90,5 +95,6 @@ extension Kernel {
         for i in 0..<leftCount { samples[leftStart + i] *= left[i] }
         for i in 0..<rightCount { samples[rightStart + i] *= right[rightCount - 1 - i] }
         for i in rightEnd..<samples.count { samples[i] = 0 }
+        return samples
     }
 }
