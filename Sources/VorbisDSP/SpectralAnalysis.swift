@@ -39,7 +39,60 @@ extension Kernel {
         try writeFloats(coefficients, at: mdct)
 
         // The FFT can reuse the input storage after the MDCT has read it.
-        var spectrum = fft.transform(consume samples)
+        return try storeAnalysisSpectrum(fft.transform(consume samples), coefficients: coefficients,
+                                         at: pcm, localPeaks: localPeaks, channel: channel)
+    }
+
+    func analyzeStereoChannels(_ block: Int64, _ backend: Int64, _ setup: Int64, _ size: Int32,
+                               _ workPlanes: Int64, _ mdctPlanes: Int64, _ localPeaks: Int64) throws
+        -> (left: Float, right: Float)? {
+        let count = Int(size)
+        let current = try load(block + 56, Int64.self)
+        let previous = current == 0 ? 0 : try load(block + 48, Int64.self)
+        let next = current == 0 ? 0 : try load(block + 64, Int64.self)
+        guard (0...1).contains(current), (0...1).contains(previous), (0...1).contains(next),
+              (64...8192).contains(count), count.nonzeroBitCount == 1 else {
+            return nil
+        }
+        let planes = try load(block, Int64.self)
+        let left = try load(planes, Int64.self)
+        let right = try load(displaced(planes, 8), Int64.self)
+        let channelBytes = Int64(count) * 4
+        guard rangesAreDisjoint(left, channelBytes, right, channelBytes) else { return nil }
+        let transforms = try load(backend + 16 + current * 8, Int64.self)
+        let mdct = try mdctPlan(load(transforms, Int64.self))
+        let fft = try fftPlan(backend + 32 + current * 24)
+        guard mdct.size == count, fft.size == count else { return nil }
+
+        func transformInput(_ pcm: Int64, offset: Int64) throws -> (samples: [Float], coefficients: [Float]) {
+            let bytes = Int64(count) * 2
+            let work = try port__vorbis_block_alloc(block, bytes)
+            try store(displaced(workPlanes, offset), work)
+            let destination = try port__vorbis_block_alloc(block, bytes)
+            try store(displaced(mdctPlanes, offset), destination)
+            let samples = try windowedAnalysisSamples(pcm, count: count, setup: setup, windows: backend + 8,
+                                                      previous: previous, next: next)
+            let coefficients = mdct.forward(samples)
+            try writeFloats(coefficients, at: destination)
+            return (samples, coefficients)
+        }
+
+        let first = try transformInput(left, offset: 0)
+        let second = try transformInput(right, offset: 8)
+        let input = first.samples.indices.map { SIMD2(first.samples[$0], second.samples[$0]) }
+        let spectrum = fft.transformPaired(consume input)
+        let leftPeak = try storeAnalysisSpectrum(spectrum.map { $0.x }, coefficients: first.coefficients,
+                                                 at: left, localPeaks: localPeaks, channel: 0)
+        let rightPeak = try storeAnalysisSpectrum(spectrum.map { $0.y }, coefficients: second.coefficients,
+                                                  at: right, localPeaks: localPeaks, channel: 1)
+        return (leftPeak, rightPeak)
+    }
+
+    @inline(__always)
+    private func storeAnalysisSpectrum(_ input: consuming [Float], coefficients: [Float], at pcm: Int64,
+                                       localPeaks: Int64, channel: Int32) throws -> Float {
+        var spectrum = consume input
+        let count = spectrum.count
         let scale = Float(Double(decibels(4 / Float(count))) + decibelCorrection)
         let dc = Float(Double(scale + decibels(spectrum[0])) + decibelCorrection)
         spectrum[0] = dc

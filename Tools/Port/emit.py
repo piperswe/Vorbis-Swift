@@ -155,6 +155,27 @@ def emit(name, f):
             continue
         if many: lines.append('        case '+str(ids[b])+': // '+b)
         start = len(lines)
+        if name == 'mapping0_forward' and b == 'for.cond':
+            lines += [
+                indent + 'let v_channels23: Int64 = try displaced(v_value6, 4)',
+                indent + 'let v_value76: Int32 = try load(v_channels23, Int32.self)',
+                indent + 'if v_i_0 == 0, v_value76 == 2,',
+                indent + '   let peaks = try analyzeStereoChannels(v_vb, v_value12, v_value8, v_value16, v_call10, v_call, v_value44) {',
+                indent + '    if peaks.left > v_global_ampmax_0 { v_global_ampmax_0 = peaks.left }',
+                indent + '    if peaks.right > v_global_ampmax_0 { v_global_ampmax_0 = peaks.right }',
+                indent + '    v_i_0 = 2',
+                indent + '    block = ' + str(ids['for.end115']),
+                indent + '    continue',
+                indent + '}',
+                indent + 'let v_cmp: Bool = v_i_0 < v_value76',
+                indent + 'if v_cmp {',
+                indent + '    block = ' + str(ids['for.body']),
+                indent + '    continue',
+                indent + '}',
+                indent + 'block = ' + str(ids['for.end115']),
+                indent + 'continue',
+            ]
+            continue
         if name == 'mapping0_forward' and b == 'for.body':
             lines += [
                 indent + 'let peak = try analyzeChannel(v_vb, v_value12, v_value8, v_value16, v_i_0, v_call10, v_call, v_value44)',

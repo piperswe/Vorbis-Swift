@@ -1,16 +1,44 @@
 // Adapted from the power-of-two forward transform in Xiph.Org libvorbis 1.3.7
 // lib/smallft.c. See LICENSE.
 
+private protocol FFTSample {
+    static var fftZero: Self { get }
+    static func negating(_ sample: Self) -> Self
+    static func + (_ lhs: Self, _ rhs: Self) -> Self
+    static func - (_ lhs: Self, _ rhs: Self) -> Self
+    static func * (_ lhs: Float, _ rhs: Self) -> Self
+}
+
+extension Float: FFTSample {
+    fileprivate static var fftZero: Float { 0 }
+    fileprivate static func negating(_ sample: Float) -> Float { -sample }
+}
+
+extension SIMD2: FFTSample where Scalar == Float {
+    fileprivate static var fftZero: Self { Self(repeating: 0) }
+    fileprivate static func negating(_ sample: Self) -> Self { Self(-sample.x, -sample.y) }
+}
+
 struct ForwardFFT {
     let size: Int
     let trig: [Float]
 
     func transform(_ input: consuming [Float]) -> [Float] {
+        transform(consume input, isFinite: { $0.isFinite })
+    }
+
+    func transformPaired(_ input: consuming [SIMD2<Float>]) -> [SIMD2<Float>] {
+        transform(consume input, isFinite: { $0.x.isFinite && $0.y.isFinite })
+    }
+
+    @inline(__always)
+    private func transform<Sample: FFTSample>(_ input: consuming [Sample],
+                                               isFinite: (Sample) -> Bool) -> [Sample] {
         // Fixed radix schedules let the compiler specialize the common block sizes.
-        if size == 256, input.allSatisfy({ $0.isFinite }) { return transform256(consume input) }
-        if size == 2048, input.allSatisfy({ $0.isFinite }) { return transform2048(consume input) }
+        if size == 256, input.allSatisfy(isFinite) { return transform256(consume input) }
+        if size == 2048, input.allSatisfy(isFinite) { return transform2048(consume input) }
         var source = consume input
-        var destination = [Float](repeating: 0, count: size)
+        var destination = [Sample](repeating: Sample.fftZero, count: size)
         var groups = size
         var twiddle = size - 1
         while groups > 1 {
@@ -29,9 +57,9 @@ struct ForwardFFT {
         return source
     }
 
-    private func transform256(_ input: consuming [Float]) -> [Float] {
+    private func transform256<Sample: FFTSample>(_ input: consuming [Sample]) -> [Sample] {
         var source = consume input
-        var destination = [Float](repeating: 0, count: 256)
+        var destination = [Sample](repeating: Sample.fftZero, count: 256)
         radix4(source, into: &destination, width: 1, groups: 64, twiddle: 252)
         swap(&source, &destination)
         radix4(source, into: &destination, width: 4, groups: 16, twiddle: 240)
@@ -43,9 +71,9 @@ struct ForwardFFT {
         return source
     }
 
-    private func transform2048(_ input: consuming [Float]) -> [Float] {
+    private func transform2048<Sample: FFTSample>(_ input: consuming [Sample]) -> [Sample] {
         var source = consume input
-        var destination = [Float](repeating: 0, count: 2048)
+        var destination = [Sample](repeating: Sample.fftZero, count: 2048)
         radix4(source, into: &destination, width: 1, groups: 512, twiddle: 2044)
         swap(&source, &destination)
         radix4(source, into: &destination, width: 4, groups: 128, twiddle: 2032)
@@ -63,17 +91,17 @@ struct ForwardFFT {
 
     // Keep the general radix arithmetic behind one call boundary.
     @inline(never)
-    private func regularRadix2(_ source: [Float], into output: inout [Float], width: Int, groups: Int, twiddle: Int) {
+    private func regularRadix2<Sample: FFTSample>(_ source: [Sample], into output: inout [Sample], width: Int, groups: Int, twiddle: Int) {
         radix2(source, into: &output, width: width, groups: groups, twiddle: twiddle)
     }
 
     @inline(never)
-    private func regularRadix4(_ source: [Float], into output: inout [Float], width: Int, groups: Int, twiddle: Int) {
+    private func regularRadix4<Sample: FFTSample>(_ source: [Sample], into output: inout [Sample], width: Int, groups: Int, twiddle: Int) {
         radix4(source, into: &output, width: width, groups: groups, twiddle: twiddle)
     }
 
     @inline(__always)
-    private func radix2(_ source: [Float], into output: inout [Float], width: Int, groups: Int, twiddle: Int) {
+    private func radix2<Sample: FFTSample>(_ source: [Sample], into output: inout [Sample], width: Int, groups: Int, twiddle: Int) {
         let half = width * groups
         for group in 0..<groups {
             let start = group * width
@@ -96,13 +124,13 @@ struct ForwardFFT {
                 output[low - 1] = source[a - 1] + real
                 output[high - 1] = source[a - 1] - real
             }
-            output[out + width] = -source[start + half + width - 1]
+            output[out + width] = Sample.negating(source[start + half + width - 1])
             output[out + width - 1] = source[start + width - 1]
         }
     }
 
     @inline(__always)
-    private func radix4(_ source: [Float], into output: inout [Float], width: Int, groups: Int, twiddle: Int) {
+    private func radix4<Sample: FFTSample>(_ source: [Sample], into output: inout [Sample], width: Int, groups: Int, twiddle: Int) {
         let quarter = width * groups
         let sqrtHalf: Float = 0.70710678118654752
         for group in 0..<groups {

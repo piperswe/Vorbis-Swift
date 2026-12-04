@@ -310,21 +310,12 @@ extension Kernel {
         let rightPCM = try load(displaced(planes, 8), Int64.self)
         let bytes = Int64(size) * 4
         guard spectrum == (try displaced(leftPCM, bytes)),
-              disjointNoiseRanges(leftPCM, bytes * 2, rightPCM, bytes * 2),
-              disjointNoiseRanges(output, bytes, leftPCM, bytes * 2),
-              disjointNoiseRanges(output, bytes, rightPCM, bytes * 2),
-              disjointNoiseRanges(tone, bytes, rightPCM, bytes * 2) else { return nil }
+              rangesAreDisjoint(leftPCM, bytes * 2, rightPCM, bytes * 2),
+              rangesAreDisjoint(output, bytes, leftPCM, bytes * 2),
+              rangesAreDisjoint(output, bytes, rightPCM, bytes * 2),
+              rangesAreDisjoint(tone, bytes, rightPCM, bytes * 2) else { return nil }
         return try displaced(rightPCM, bytes)
     }
-
-    private func disjointNoiseRanges(_ first: Int64, _ firstCount: Int64,
-                                     _ second: Int64, _ secondCount: Int64) -> Bool {
-        if first >> 32 != second >> 32 { return true }
-        let a = Int64(UInt32(truncatingIfNeeded: first))
-        let b = Int64(UInt32(truncatingIfNeeded: second))
-        return a + firstCount <= b || b + secondCount <= a
-    }
-
 
     func barkNoiseMask(_ count: Int32, _ bounds: Int64, _ spectrum: Int64, _ output: Int64,
                        _ offset: Float, _ fixedWindow: Int32) throws {

@@ -817,6 +817,15 @@ private struct MemoryRegion {
         return (region, start)
     }
 
+    func rangesAreDisjoint(_ first: Int64, _ firstCount: Int64,
+                                     _ second: Int64, _ secondCount: Int64) -> Bool {
+        if first >> 32 != second >> 32 { return true }
+        let a = Int64(UInt32(truncatingIfNeeded: first))
+        let b = Int64(UInt32(truncatingIfNeeded: second))
+        return a + firstCount <= b || b + secondCount <= a
+    }
+
+
     @inline(__always) private func position(_ address: Int64, count: Int) throws -> Int {
         let (region, offset) = try range(address, count: count)
         return region.wordOffset * 8 + offset

@@ -131,6 +131,14 @@ extension Kernel {
             case 1: // for.cond
                 let v_channels23: Int64 = try displaced(v_value6, 4)
                 let v_value76: Int32 = try load(v_channels23, Int32.self)
+                if v_i_0 == 0, v_value76 == 2,
+                   let peaks = try analyzeStereoChannels(v_vb, v_value12, v_value8, v_value16, v_call10, v_call, v_value44) {
+                    if peaks.left > v_global_ampmax_0 { v_global_ampmax_0 = peaks.left }
+                    if peaks.right > v_global_ampmax_0 { v_global_ampmax_0 = peaks.right }
+                    v_i_0 = 2
+                    block = 12
+                    continue
+                }
                 let v_cmp: Bool = v_i_0 < v_value76
                 if v_cmp {
                     block = 2
