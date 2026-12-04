@@ -489,42 +489,37 @@ struct MDCTPlan {
     }
 
     func checkedSurroundWork(_ input: [Float]) -> [SIMD8<Float>]? {
-        let frames = size / 2
-        // Keep intermediate butterfly sums finite. Other inputs use the scalar transform.
-        let magnitude = SIMD8<Float>(repeating: 1e20)
-        var packed: [SIMD8<Float>] = []
-        packed.reserveCapacity(frames)
-        for bin in 0..<frames {
-            let value = SIMD8(input[bin], input[frames + bin], input[2 * frames + bin],
-                              input[3 * frames + bin], input[4 * frames + bin],
-                              input[5 * frames + bin], 0, 0)
-            guard all(value .>= -magnitude), all(value .<= magnitude) else { return nil }
-            packed.append(value)
-        }
-        return inverseSurroundWork(packed)
-    }
-
-    private func inverseSurroundWork(_ input: [SIMD8<Float>]) -> [SIMD8<Float>] {
         let half = size / 2
         let quarter = size / 4
         let threeQuarters = half + quarter
+        // Keep intermediate butterfly sums finite. Other inputs use the scalar transform.
+        let magnitude = SIMD8<Float>(repeating: 1e20)
+        @inline(__always)
+        func checkedBin(_ bin: Int) -> SIMD8<Float>? {
+            let value = SIMD8(input[bin], input[half + bin], input[2 * half + bin],
+                              input[3 * half + bin], input[4 * half + bin], input[5 * half + bin], 0, 0)
+            return all(value .>= -magnitude) && all(value .<= magnitude) ? value : nil
+        }
         var output = SurroundWork(values: [SIMD8<Float>](repeating: .zero, count: size))
         for index in 0..<(size / 16) {
             let i = half - 7 - 8 * index
             let o = threeQuarters - 4 - 4 * index
             let t = quarter + 4 * index
-            output[o] = negatedSurround(input[i + 2]) * trig[t + 3] - input[i] * trig[t + 2]
-            output[o + 1] = input[i] * trig[t + 3] - input[i + 2] * trig[t + 2]
-            output[o + 2] = negatedSurround(input[i + 6]) * trig[t + 1] - input[i + 4] * trig[t]
-            output[o + 3] = input[i + 4] * trig[t + 1] - input[i + 6] * trig[t]
+            guard let odd0 = checkedBin(i), let odd2 = checkedBin(i + 2),
+                  let odd4 = checkedBin(i + 4), let odd6 = checkedBin(i + 6),
+                  let even0 = checkedBin(i - 1), let even2 = checkedBin(i + 1),
+                  let even4 = checkedBin(i + 3), let even6 = checkedBin(i + 5) else { return nil }
+            output[o] = negatedSurround(odd2) * trig[t + 3] - odd0 * trig[t + 2]
+            output[o + 1] = odd0 * trig[t + 3] - odd2 * trig[t + 2]
+            output[o + 2] = negatedSurround(odd6) * trig[t + 1] - odd4 * trig[t]
+            output[o + 3] = odd4 * trig[t + 1] - odd6 * trig[t]
 
-            let evenInput = i - 1
             let evenOutput = threeQuarters + 4 * index
             let evenTrig = quarter - 4 - 4 * index
-            output[evenOutput] = input[evenInput + 4] * trig[evenTrig + 3] + input[evenInput + 6] * trig[evenTrig + 2]
-            output[evenOutput + 1] = input[evenInput + 4] * trig[evenTrig + 2] - input[evenInput + 6] * trig[evenTrig + 3]
-            output[evenOutput + 2] = input[evenInput] * trig[evenTrig + 1] + input[evenInput + 2] * trig[evenTrig]
-            output[evenOutput + 3] = input[evenInput] * trig[evenTrig] - input[evenInput + 2] * trig[evenTrig + 1]
+            output[evenOutput] = even4 * trig[evenTrig + 3] + even6 * trig[evenTrig + 2]
+            output[evenOutput + 1] = even4 * trig[evenTrig + 2] - even6 * trig[evenTrig + 3]
+            output[evenOutput + 2] = even0 * trig[evenTrig + 1] + even2 * trig[evenTrig]
+            output[evenOutput + 3] = even0 * trig[evenTrig] - even2 * trig[evenTrig + 1]
         }
 
         channelButterflies(&output)

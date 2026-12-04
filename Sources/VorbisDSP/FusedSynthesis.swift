@@ -237,7 +237,7 @@ extension Kernel {
             }
             return
         }
-        if outputs.count == 6, plan.size != 4_096, outputs.allSatisfy({ $0.isMultiple(of: 8) }) {
+        if outputs.count == 6, outputs.allSatisfy({ $0.isMultiple(of: 8) }) {
             for (channel, posts) in floorPosts.enumerated() {
                 let offset = channel * frames
                 if let posts {
