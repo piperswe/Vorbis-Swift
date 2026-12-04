@@ -618,30 +618,21 @@ extension Kernel {
                 let v_granulepos16: Int64 = try displaced(v_op_in_addr_1_op, 32)
                 v_value49 = try load(v_granulepos16, Int64.self)
                 let v_vb: Int64 = try displaced(v_vf, 720)
-                let v_call17: Int32 = try port_vorbis_synthesis(v_vb, v_op_in_addr_1_op)
-                let v_tobool18: Bool = v_call17 != 0
-                if v_tobool18 {
-                    v_op_in_addr_1 = 0
-                    block = 5
-                    continue
-                }
-                block = 8
-                continue
-            case 8: // if.then19
                 let v_vd: Int64 = try displaced(v_vf, 576)
-                let v_call20: Int32 = try port_vorbis_synthesis_pcmout(v_vd, 0)
-                let v_tobool21: Bool = v_call20 != 0
-                if v_tobool21 {
+                let synthesis = try synthesizeFilePacket(state: v_vd, block: v_vb, packet: v_op_in_addr_1_op)
+                if synthesis.pcmPending {
                     v_retval_0 = -129
                     block = 40
+                    continue
+                }
+                if synthesis.status != 0 {
+                    v_op_in_addr_1 = 0
+                    block = 5
                     continue
                 }
                 block = 9
                 continue
             case 9: // if.end23
-                let v_vd24: Int64 = try displaced(v_vf, 576)
-                let v_vb25: Int64 = try displaced(v_vf, 720)
-                _ = try port_vorbis_synthesis_blockin(v_vd24, v_vb25)
                 let v_vd27: Int64 = try displaced(v_vf, 576)
                 let v_call28: Int32 = try port_vorbis_synthesis_pcmout(v_vd27, 0)
                 let v_shl: Int32 = v_call28 << v_call7

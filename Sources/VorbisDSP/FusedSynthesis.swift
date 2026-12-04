@@ -1,6 +1,36 @@
 // Adapted from Xiph.Org libvorbis 1.3.7 lib/mapping0.c. See LICENSE.
 
+struct DeferredFileSynthesis {
+    let plan: MDCTPlan
+    let destinations: [Int64]
+    var work: [[SIMD4<Float>]] = []
+}
+
 extension Kernel {
+    func synthesizeFilePacket(state: Int64, block: Int64, packet: Int64) throws
+        -> (status: Int32, pcmPending: Bool) {
+        // File decoding consumes the transform before returning or invoking a callback.
+        fileSynthesisContext = (block, try load(state + 64, Int64.self))
+        defer {
+            fileSynthesisContext = nil
+            deferredFileSynthesis = nil
+        }
+        let status = try port_vorbis_synthesis(block, packet)
+        guard status == 0 else { return (status, false) }
+        guard try port_vorbis_synthesis_pcmout(state, 0) == 0 else {
+            if let deferred = deferredFileSynthesis { try materializeFileSynthesis(deferred) }
+            return (0, true)
+        }
+        _ = try port_vorbis_synthesis_blockin(state, block)
+        return (0, false)
+    }
+
+    func materializeFileSynthesis(_ deferred: DeferredFileSynthesis) throws {
+        for (channel, work) in deferred.work.enumerated() {
+            try writeInverseWork(work, plan: deferred.plan, at: deferred.destinations[channel])
+        }
+    }
+
     func synthesizeSingleSubmap(_ block: Int64, _ mapping: Int64, _ blockSize: Int64, _ info: Int64,
                                 _ setup: Int64, _ backend: Int64) throws -> Bool {
         let channelCount = Int(try load(info + 4, Int32.self))
@@ -77,6 +107,11 @@ extension Kernel {
             gains = try floats(at: tableBase, count: 256)
             floorGains = gains
         }
+        var deferred: DeferredFileSynthesis?
+        if let context = fileSynthesisContext, context.block == block, context.previousMode == mode {
+            deferred = DeferredFileSynthesis(plan: mdct, destinations: outputs)
+            deferred?.work.reserveCapacity(channelCount)
+        }
         for (channel, posts) in floorPosts.enumerated() {
             let input: [Float]
             if let posts {
@@ -88,8 +123,13 @@ extension Kernel {
             } else {
                 input = [Float](repeating: 0, count: frames)
             }
-            try writeInverseMDCT(input, plan: mdct, at: outputs[channel])
+            if deferred != nil {
+                deferred?.work.append(mdct.inverseWork(input))
+            } else {
+                try writeInverseMDCT(input, plan: mdct, at: outputs[channel])
+            }
         }
+        if let deferred { deferredFileSynthesis = deferred }
         return true
     }
 }

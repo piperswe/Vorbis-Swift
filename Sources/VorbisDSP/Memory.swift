@@ -291,6 +291,44 @@ private struct RegionStorage: Sendable {
         }
     }
 
+    @inline(__always)
+    private func pack(_ low: Float, _ high: Float) -> UInt64 {
+        UInt64(low.bitPattern) | (UInt64(high.bitPattern) << 32)
+    }
+
+    @inline(__always)
+    private func blend(_ previous: UInt64, previousWeights: SIMD2<Float>,
+                       current: SIMD2<Float>, currentWeights: SIMD2<Float>) -> UInt64 {
+        let left = SIMD2(Float(bitPattern: UInt32(truncatingIfNeeded: previous)),
+                         Float(bitPattern: UInt32(previous >> 32)))
+        let samples = left * previousWeights + current * currentWeights
+        return pack(samples.x, samples.y)
+    }
+
+    mutating func overlapInverseWork(_ work: [SIMD4<Float>], plan: MDCTPlan, weights: [Float],
+                                     previous: Int, next: Int) {
+        let quarterWords = plan.size / 8
+        let previousWord = previous >> 3
+        let nextWord = next >> 3
+        for pair in 0..<quarterWords {
+            let rotated = plan.rotateOutput(work[pair], at: pair)
+            let mirror = quarterWords - 1 - pair
+            let forwardIndex = 2 * (quarterWords + pair)
+            let mirrorIndex = 2 * mirror
+            let forward = SIMD2(weights[forwardIndex], weights[forwardIndex + 1])
+            let backward = SIMD2(weights[mirrorIndex], weights[mirrorIndex + 1])
+            let first = SIMD2(rotated[3], rotated[1])
+            let second = SIMD2(-rotated[1], -rotated[3])
+            words[previousWord + mirror] = blend(words[previousWord + mirror], previousWeights: SIMD2(forward.y, forward.x),
+                                  current: first, currentWeights: backward)
+            words[previousWord + quarterWords + pair] = blend(words[previousWord + quarterWords + pair],
+                                               previousWeights: SIMD2(backward.y, backward.x),
+                                               current: second, currentWeights: forward)
+            words[nextWord + mirror] = pack(-rotated[2], -rotated[0])
+            words[nextWord + quarterWords + pair] = pack(-rotated[0], -rotated[2])
+        }
+    }
+
     mutating func writeInverseMDCT(_ work: [SIMD4<Float>], plan: MDCTPlan, at start: Int) {
         let base = start >> 3
         let quarterWords = plan.size / 8
@@ -401,6 +439,8 @@ private struct MemoryRegion {
     var floorEncoders: [Int64: FloorEncodingPlan] = [:]
     var floorDecoders: [Int64: FloorDecodingPlan] = [:]
     var floorGains: [Float]?
+    var fileSynthesisContext: (block: Int64, previousMode: Int64)?
+    var deferredFileSynthesis: DeferredFileSynthesis?
     var pcmWindows: [Int64: [Float]] = [:]
     var fftPlans: [Int: ForwardFFT] = [:]
     var mdctPlans: [Int: MDCTPlan] = [:]
@@ -730,6 +770,23 @@ private struct MemoryRegion {
         arena.packStereoPCM16(left: first, right: second, frames: frames, destination: destination,
                              bias: signed ? 0 : 32768)
         return true
+    }
+
+    func writeInverseWork(_ work: [SIMD4<Float>], plan: MDCTPlan, at address: Int64) throws {
+        let start = try position(address, count: plan.size * 4)
+        guard start.isMultiple(of: 8) else { throw KernelFault.invalidAddress }
+        arena.writeInverseMDCT(work, plan: plan, at: start)
+    }
+
+    func overlapInverseWork(_ work: [SIMD4<Float>], plan: MDCTPlan, weights: [Float],
+                            previous: Int64, next: Int64) throws {
+        let byteCount = plan.size * 2
+        let first = try position(previous, count: byteCount)
+        let second = try position(next, count: byteCount)
+        guard (first | second).isMultiple(of: 8), abs(first - second) >= byteCount else {
+            throw KernelFault.invalidAddress
+        }
+        arena.overlapInverseWork(work, plan: plan, weights: weights, previous: first, next: second)
     }
 
     func writeInverseMDCT(_ samples: [Float], plan: MDCTPlan, at address: Int64) throws {

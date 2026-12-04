@@ -145,6 +145,8 @@ def emit(name, f):
                 'for.inc', 'for.end', 'if.then102', 'if.end105', 'if.then110',
                 'for.inc114', 'for.cond146', 'for.body150'):
             continue
+        if name == '_fetch_and_process_packet' and b == 'if.then19':
+            continue
         if many: lines.append('        case '+str(ids[b])+': // '+b)
         start = len(lines)
         if name == 'mapping0_forward' and b == 'for.body':
@@ -153,6 +155,27 @@ def emit(name, f):
                 indent + 'if peak > v_global_ampmax_0 { v_global_ampmax_0 = peak }',
                 indent + 'v_i_0 &+= 1',
                 indent + 'block = ' + str(ids['for.cond']),
+                indent + 'continue',
+            ]
+            continue
+        if name == '_fetch_and_process_packet' and b == 'if.then15':
+            lines += [
+                indent + 'let v_granulepos16: Int64 = try displaced(v_op_in_addr_1_op, 32)',
+                indent + 'v_value49 = try load(v_granulepos16, Int64.self)',
+                indent + 'let v_vb: Int64 = try displaced(v_vf, 720)',
+                indent + 'let v_vd: Int64 = try displaced(v_vf, 576)',
+                indent + 'let synthesis = try synthesizeFilePacket(state: v_vd, block: v_vb, packet: v_op_in_addr_1_op)',
+                indent + 'if synthesis.pcmPending {',
+                indent + '    v_retval_0 = -129',
+                indent + '    block = ' + str(ids['return']),
+                indent + '    continue',
+                indent + '}',
+                indent + 'if synthesis.status != 0 {',
+                indent + '    v_op_in_addr_1 = 0',
+                indent + '    block = ' + str(ids['while.body9']),
+                indent + '    continue',
+                indent + '}',
+                indent + 'block = ' + str(ids['if.end23']),
                 indent + 'continue',
             ]
             continue
@@ -196,6 +219,10 @@ def emit(name, f):
             return out+['block = '+str(ids[dest]),'continue']
         for i in instrs:
             op,t,a = i['op'],i['type'],i['args']
+            if name == '_fetch_and_process_packet' and b == 'if.end23' and (
+                    i['id'] in ('vd24', 'vb25')
+                    or (op == 'call' and a[-1] == '@vorbis_synthesis_blockin')):
+                continue
             x=i.get('from')
             args=[value(k,x) if isinstance(k,str) and not (op == 'call' and k == a[-1]) else k for k in a]
             def put(s): lines.append(indent+s)
@@ -309,7 +336,8 @@ def emit(name, f):
                 put('}')
         if b not in bodies:
             bodies[b] = [line[len(indent):] for line in lines[start:]]
-    if many and name not in ('vorbis_synthesis_blockin', 'mapping0_forward', 'mapping0_inverse', 'ov_read_filter'):
+    if many and name not in ('vorbis_synthesis_blockin', 'mapping0_forward', 'mapping0_inverse',
+                             'ov_read_filter', '_fetch_and_process_packet'):
         try:
             flow = structured(blocks, bodies, lambda b,t: edges[b,t], value)
             return preamble + flow + ['}']

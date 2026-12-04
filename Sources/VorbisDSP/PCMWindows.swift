@@ -75,6 +75,18 @@ extension Kernel {
         let previousStart = 4 * (Int64(previousCenter) + previousShift)
         let currentStart = 4 * currentShift
         let outputPlanes = try load(state + 16, Int64.self)
+        if let deferred = deferredFileSynthesis, fileSynthesisContext?.block == block {
+            if previousLong == currentLong, deferred.plan.size == 2 * size {
+                for (channel, work) in deferred.work.enumerated() {
+                    let output = try load(outputPlanes + Int64(channel) * 8, Int64.self)
+                    try overlapInverseWork(work, plan: deferred.plan, weights: weights,
+                                           previous: displaced(output, previousStart),
+                                           next: displaced(output, Int64(center) * 4))
+                }
+                return
+            }
+            try materializeFileSynthesis(deferred)
+        }
         let inputPlanes = try load(block, Int64.self)
 
         for channel in 0..<channels {
