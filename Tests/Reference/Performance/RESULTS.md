@@ -143,3 +143,14 @@ packets and both PCM16 outputs matched exactly.
 [Encoding samples](results/checked-surround-final-silence-encoder.txt),
 [decoding samples](results/checked-surround-final-silence-decode.txt),
 and [exact checks](results/checked-surround-final-silence-exact.txt).
+
+The refined source used 1.12× Xiph CPU for active tonal stereo encoding
+and 1.29× for transient stereo encoding. The repeated active stereo
+PCM16 decoder ratios ranged from 1.63× to 1.73×. Across two mono decoder
+runs, they ranged from 2.10× to 2.35×. The first mono run measured up to
+4.3% higher paired CPU versus `b263639`. Its repeat ranged from -0.9%
+to +1.1%.
+[Stereo encode](results/checked-surround-final-active-encode.txt),
+[stereo decode](results/checked-surround-final-stereo-decode.txt),
+[mono decode](results/checked-surround-final-mono-decode.txt), and
+[mono repeat](results/checked-surround-final-mono-repeat.txt).
