@@ -828,6 +828,7 @@ extension Kernel {
     }
 
     func port__ve_envelope_search(_ v_v: Int64) throws -> Int64 {
+        if let result = try checkedEnvelopeSearch(v_v) { return result }
         var v__: Int64 = 0
         var v_add118: Int64 = 0
         var v_add88: Int64 = 0

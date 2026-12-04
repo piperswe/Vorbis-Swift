@@ -117,3 +117,86 @@ extension Kernel {
             - Float(bitPattern: 1144989552)
     }
 }
+
+// Adapted from Xiph.Org libvorbis 1.3.7 lib/envelope.c. See LICENSE.
+extension Kernel {
+    func checkedEnvelopeSearch(_ state: Int64) throws -> Int64? {
+        let info = try load(displaced(state, 8), Int64.self)
+        let setup = try load(displaced(info, 48), Int64.self)
+        let backend = try load(displaced(state, 136), Int64.self)
+        let envelope = try load(backend, Int64.self)
+        let channels = Int(try load(envelope, Int32.self))
+        let step = try load(displaced(envelope, 8), Int32.self)
+        let width = try load(displaced(envelope, 4), Int32.self)
+        let mode = try load(displaced(state, 64), Int64.self)
+        guard width == 128, step == 64, (1...8).contains(channels), (0...1).contains(mode) else { return nil }
+
+        let currentField = try displaced(envelope, 256)
+        let current = try load(currentField, Int64.self)
+        let first = max(0, Int32(truncatingIfNeeded: current / Int64(step)))
+        let available = try load(displaced(state, 36), Int32.self)
+        let last = available / step &- 4
+
+        let storageField = try displaced(envelope, 248)
+        let markField = try displaced(envelope, 240)
+        let required = Int64(last &+ 6)
+        var mark = try load(markField, Int64.self)
+        if required > (try load(storageField, Int64.self)) {
+            try store(storageField, required)
+            mark = try port_realloc(mark, required * 4)
+            try store(markField, mark)
+        }
+
+        if first < last {
+            let planes = try load(displaced(state, 16), Int64.self)
+            let inputs = try int64s(at: planes, count: channels)
+            let stretchField = try displaced(envelope, 232)
+            let band = try displaced(envelope, 56)
+            let filters = try load(displaced(envelope, 224), Int64.self)
+            let global = try displaced(setup, 4944)
+            for index in Int64(first)..<Int64(last) {
+                let stretch = try load(stretchField, Int32.self) &+ 1
+                try store(stretchField, min(stretch, 24))
+                var flags: Int32 = 0
+                let offset = index * Int64(step) * 4
+                for channel in inputs.indices {
+                    let input = try displaced(inputs[channel], offset)
+                    let filter = try displaced(filters, Int64(channel) * 7 * 144)
+                    flags |= try envelopeAmplitude(envelope, global, input, band, filter)
+                }
+                try store(displaced(mark, (index + 2) * 4), Int32(0))
+                if flags & 1 != 0 {
+                    try store(displaced(mark, index * 4), Int32(1))
+                    try store(displaced(mark, (index + 1) * 4), Int32(1))
+                }
+                if flags & 2 != 0 {
+                    try store(displaced(mark, index * 4), Int32(1))
+                    if index > 0 { try store(displaced(mark, (index - 1) * 4), Int32(1)) }
+                }
+                if flags & 4 != 0 { try store(stretchField, Int32(-1)) }
+            }
+        }
+
+        let next = Int64(last &* step)
+        try store(currentField, next)
+        let center = try load(displaced(state, 80), Int64.self)
+        let short = try load(setup, Int64.self)
+        let long = try load(displaced(setup, 8), Int64.self)
+        let block = mode == 0 ? short : long
+        let threshold = center &+ block / 4 &+ long / 2 &+ short / 4
+        let cursorField = try displaced(envelope, 272)
+        var cursor = try load(cursorField, Int64.self)
+        let limit = next &- Int64(step)
+        while cursor < limit {
+            if cursor >= threshold { return 1 }
+            try store(cursorField, cursor)
+            let flag = try load(displaced(mark, cursor / Int64(step) * 4), Int32.self)
+            if flag != 0, cursor > center {
+                try store(displaced(envelope, 264), cursor)
+                return 0
+            }
+            cursor = cursor &+ Int64(step)
+        }
+        return -1
+    }
+}
