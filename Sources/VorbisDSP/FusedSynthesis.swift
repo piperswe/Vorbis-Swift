@@ -8,22 +8,49 @@ struct DeferredFileSynthesis {
 }
 
 extension Kernel {
-    func synthesizeFilePacket(state: Int64, block: Int64, packet: Int64) throws
-        -> (status: Int32, pcmPending: Bool) {
-        // File decoding consumes the transform before returning or invoking a callback.
+    private func withDeferredSynthesis<Result>(_ state: Int64, block: Int64,
+                                               _ action: () throws -> Result) throws -> Result {
         fileSynthesisContext = (block, try load(state + 64, Int64.self))
         defer {
             fileSynthesisContext = nil
             deferredFileSynthesis = nil
         }
-        let status = try port_vorbis_synthesis(block, packet)
-        guard status == 0 else { return (status, false) }
-        guard try port_vorbis_synthesis_pcmout(state, 0) == 0 else {
-            if let deferred = deferredFileSynthesis { try materializeFileSynthesis(deferred) }
-            return (0, true)
+        return try action()
+    }
+
+    func synthesizeFilePacket(state: Int64, block: Int64, packet: Int64) throws
+        -> (status: Int32, pcmPending: Bool) {
+        // File decoding consumes the transform before returning or invoking a callback.
+        try withDeferredSynthesis(state, block: block) {
+            let status = try port_vorbis_synthesis(block, packet)
+            guard status == 0 else { return (status, false) }
+            guard try port_vorbis_synthesis_pcmout(state, 0) == 0 else {
+                if let deferred = deferredFileSynthesis { try materializeFileSynthesis(deferred) }
+                return (0, true)
+            }
+            _ = try port_vorbis_synthesis_blockin(state, block)
+            return (0, false)
         }
-        _ = try port_vorbis_synthesis_blockin(state, block)
-        return (0, false)
+    }
+
+    @_spi(Port) public func decodeSwiftPacket(state: Int64, block: Int64, packet: Int64) throws -> Int32 {
+        // The Swift packet API advances the DSP before returning samples.
+        try withDeferredSynthesis(state, block: block) {
+            let status = try port_vorbis_synthesis(block, packet)
+            guard status == 0 else { return status }
+            return try port_vorbis_synthesis_blockin(state, block)
+        }
+    }
+
+    @_spi(Port) public func copySwiftPCM(state: Int64, channels: Int, frames: Int) throws -> [[Float]] {
+        guard (0...255).contains(channels), frames >= 0 else { throw KernelFault.invalidSize }
+        if frames == 0 { return [[Float]](repeating: [], count: channels) }
+        let planes = try load(state + 16, Int64.self)
+        let offset = Int64(try load(state + 40, Int32.self)) * 4
+        return try (0..<channels).map { channel in
+            let source = try load(planes + Int64(channel) * 8, Int64.self)
+            return try floats(at: displaced(source, offset), count: frames)
+        }
     }
 
     func materializeFileSynthesis(_ deferred: DeferredFileSynthesis) throws {
