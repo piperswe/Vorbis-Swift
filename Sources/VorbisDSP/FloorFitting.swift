@@ -33,6 +33,11 @@ private struct FloorFitPoint {
 }
 
 private struct FloorFit {
+    // Quantized levels occupy ten bits. Keep the audibility flag with its
+    // level so both the interval sums and error checks read one sample array.
+    private static let levelMask: UInt16 = 0x03ff
+    private static let audibleBit: UInt16 = 0x0400
+
     let posts: [Int32]
     let sorted: [Int]
     let order: [Int]
@@ -73,23 +78,31 @@ private struct FloorFit {
     }
 
     func fit(mask: [Float], mdct: [Float]) throws -> [Int32]? {
-        let quantized = mask.map { sample -> Int32 in
+        let bins = mask.indices.map { bin -> UInt16 in
+            let sample = mask[bin]
             let scaled = sample * Float(bitPattern: 1089080993) + 1023.5
-            guard scaled > 0, scaled < 2_147_483_648 else { return 0 }
-            return scaled >= 1023 ? 1023 : Int32(scaled)
+            let level: UInt16
+            if scaled > 0, scaled < 2_147_483_648 {
+                level = scaled >= 1023 ? Self.levelMask : UInt16(scaled)
+            } else {
+                level = 0
+            }
+            return mdct[bin] + attenuation >= sample ? level | Self.audibleBit : level
         }
-        let audible = mask.indices.map { mdct[$0] + attenuation >= mask[$0] }
         var intervals: [FloorFitInterval] = []
         intervals.reserveCapacity(posts.count - 1)
         var hasAudible = false
         for i in 0..<(sorted.count - 1) {
             var interval = FloorFitInterval()
-            for bin in sorted[i]...min(sorted[i + 1], count - 1) where quantized[bin] != 0 {
-                if audible[bin] {
-                    interval.audible.add(x: Int32(bin), y: quantized[bin])
+            for bin in sorted[i]...min(sorted[i + 1], count - 1) {
+                let sample = bins[bin]
+                let level = Int32(sample & Self.levelMask)
+                guard level != 0 else { continue }
+                if sample & Self.audibleBit != 0 {
+                    interval.audible.add(x: Int32(bin), y: level)
                     hasAudible = true
                 } else {
-                    interval.masked.add(x: Int32(bin), y: quantized[bin])
+                    interval.masked.add(x: Int32(bin), y: level)
                 }
             }
             intervals.append(interval)
@@ -114,7 +127,7 @@ private struct FloorFit {
             let rightValue = points[right].value
             guard leftValue != -1, rightValue != -1 else { throw KernelFault.invalidReferenceState }
             if !exceedsError(start: posts[left], end: posts[right], first: leftValue, last: rightValue,
-                             quantized: quantized, audible: audible) { continue }
+                             bins: bins) { continue }
 
             let (leftFirst, leftLast, validLeft) = fitLine(intervals[order[left]..<position],
                                                           start: posts[left], end: posts[i])
@@ -184,7 +197,7 @@ private struct FloorFit {
     }
 
     private func exceedsError(start: Int32, end: Int32, first: Int32, last: Int32,
-                              quantized: [Int32], audible: [Bool]) -> Bool {
+                              bins: [UInt16]) -> Bool {
         let width = end - start
         let change = last - first
         let step = change / width
@@ -194,10 +207,11 @@ private struct FloorFit {
         var y = first
         var deviation: Int32 = 0
         for bin in Int(start)..<Int(end) {
-            let value = quantized[bin]
+            let sample = bins[bin]
+            let value = Int32(sample & Self.levelMask)
             let difference = y - value
             deviation &+= difference &* difference
-            if audible[bin] && (bin == start || value != 0) {
+            if sample & Self.audibleBit != 0 && (bin == start || value != 0) {
                 if Float(y) + maxOver < Float(value) || Float(y) - maxUnder > Float(value) {
                     return true
                 }
