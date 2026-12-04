@@ -61,6 +61,11 @@ extension Kernel {
             let pair = (UInt8(1) << magnitude) | (UInt8(1) << angle)
             if active & pair != 0 { active |= pair }
         }
+        if active == 0 {
+            try finishFusedSynthesis(block, mode: mode, plan: plan.mdct, outputs: outputs, samples: [],
+                                     floorPosts: floorPosts, codedEnd: 0) { plan.floors[$0].layout }
+            return true
+        }
 
         var samples = [Float](repeating: 0, count: frames * channels)
         for group in plan.groups where group.channelMask & active != 0 {

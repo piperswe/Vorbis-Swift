@@ -86,6 +86,15 @@ extension Kernel {
                                                  next: (displaced(left, nextStart), displaced(right, nextStart)))
                     return
                 }
+                if let silence = deferred.silentPCM {
+                    let nextStart = Int64(center) * 4
+                    for channel in deferred.destinations.indices {
+                        let output = try load(outputPlanes + Int64(channel) * 8, Int64.self)
+                        try overlapSilentInversePCM(silence, weights: weights, previous: displaced(output, previousStart),
+                                                    next: displaced(output, nextStart))
+                    }
+                    return
+                }
                 for (channel, work) in deferred.work.enumerated() {
                     let output = try load(outputPlanes + Int64(channel) * 8, Int64.self)
                     try overlapInverseWork(work, plan: deferred.plan, weights: weights,

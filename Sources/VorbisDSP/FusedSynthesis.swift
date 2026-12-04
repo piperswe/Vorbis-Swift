@@ -5,6 +5,7 @@ struct DeferredFileSynthesis {
     let destinations: [Int64]
     var work: [[SIMD4<Float>]] = []
     var stereoWork: [SIMD2<Float>]?
+    var silentPCM: [UInt64]?
 }
 
 extension Kernel {
@@ -57,6 +58,10 @@ extension Kernel {
         if let stereo = deferred.stereoWork {
             try writeStereoInverseWork(stereo, plan: deferred.plan, leftAt: deferred.destinations[0],
                                        rightAt: deferred.destinations[1])
+            return
+        }
+        if let silence = deferred.silentPCM {
+            for destination in deferred.destinations { try writeSilentInversePCM(silence, at: destination) }
             return
         }
         for (channel, work) in deferred.work.enumerated() {
@@ -114,18 +119,18 @@ extension Kernel {
 
         let outputs = try int64s(at: load(block, Int64.self), count: channelCount)
         let frames = mdct.size / 2
-        var samples = [Float](repeating: 0, count: frames * channelCount)
         defer { bitReaders[readerAddress]?.reader = reader }
         var floorPosts: [[Int32]?] = []
         floorPosts.reserveCapacity(channelCount)
         for _ in 0..<channelCount { floorPosts.append(try floorPlan.read(&reader)) }
-        let coded: Range<Int>
-        if floorPosts.contains(where: { $0 != nil }) {
-            coded = residuePlan.codedFrames(frames: frames, channels: channelCount)
-            try residuePlan.decodeInterleaved(samples: &samples, frames: frames, channels: channelCount, reader: &reader)
-        } else {
-            coded = 0..<0
+        guard floorPosts.contains(where: { $0 != nil }) else {
+            try finishFusedSynthesis(block, mode: mode, plan: mdct, outputs: outputs, samples: [],
+                                     floorPosts: floorPosts, codedEnd: 0) { _ in floorPlan.layout }
+            return true
         }
+        var samples = [Float](repeating: 0, count: frames * channelCount)
+        let coded = residuePlan.codedFrames(frames: frames, channels: channelCount)
+        try residuePlan.decodeInterleaved(samples: &samples, frames: frames, channels: channelCount, reader: &reader)
 
         for step in magnitudes.indices.reversed() {
             let magnitude = Int(magnitudes[step]) * frames
@@ -199,20 +204,25 @@ extension Kernel {
             }
             return
         }
+        if samples.isEmpty, var silent = deferred {
+            silent.silentPCM = silentInversePCM(for: plan)
+            deferredFileSynthesis = silent
+            return
+        }
         deferred?.work.reserveCapacity(outputs.count)
         for (channel, posts) in floorPosts.enumerated() {
             if posts == nil {
-                let work: [SIMD4<Float>]
-                if let cached = silentInverseWork[plan.size] {
-                    work = cached
-                } else {
-                    work = plan.inverseWork([Float](repeating: 0, count: frames))
-                    silentInverseWork[plan.size] = work
-                }
                 if deferred != nil {
+                    let work: [SIMD4<Float>]
+                    if let cached = silentInverseWork[plan.size] {
+                        work = cached
+                    } else {
+                        work = plan.inverseWork([Float](repeating: 0, count: frames))
+                        silentInverseWork[plan.size] = work
+                    }
                     deferred?.work.append(work)
                 } else {
-                    try writeInverseWork(work, plan: plan, at: outputs[channel])
+                    try writeSilentInversePCM(silentInversePCM(for: plan), at: outputs[channel])
                 }
             } else {
                 let input = spectrum(for: channel, posts: posts)
