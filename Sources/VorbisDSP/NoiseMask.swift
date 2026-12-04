@@ -11,8 +11,8 @@ private struct NoiseFit {
         determinant = 1
     }
 
-    init(_ totals: SIMD8<Float>) {
-        let weight = totals[0], x = totals[1], xx = totals[2], y = totals[3], xy = totals[4]
+    init(_ totals: SIMD4<Float>, xy: Float) {
+        let weight = totals[0], x = totals[1], xx = totals[2], y = totals[3]
         intercept = y * xx - x * xy
         slope = weight * xy - x * y
         determinant = weight * xx - x * x
@@ -41,20 +41,28 @@ struct NoiseMaskPlan {
 private func estimateBarkNoise(_ levels: [Float], bounds packedBounds: [Int64],
                                offset: Float, fixedWindow: Int32) throws -> [Float] {
     let size = levels.count
-    var prefix = [SIMD8<Float>](repeating: .zero, count: size)
+    // Keep the fifth moment separate from the four packed moments.
+    var prefix: [SIMD4<Float>] = []
+    prefix.reserveCapacity(size)
+    var products: [Float] = []
+    products.reserveCapacity(size)
     let first = levels[0] + offset
     let firstLevel = first < 1 ? 1 : first
     let halfWeight = firstLevel * firstLevel * 0.5
-    var totals = SIMD8(halfWeight, halfWeight, 0, halfWeight * firstLevel, 0, 0, 0, 0)
-    prefix[0] = totals
+    var totals = SIMD4(halfWeight, halfWeight, 0, halfWeight * firstLevel)
+    var xy: Float = 0
+    prefix.append(totals)
+    products.append(xy)
     for i in 1..<size {
         let shifted = levels[i] + offset
         let level = shifted < 1 ? 1 : shifted
         let weight = level * level
         let x = Float(i)
         let wx = weight * x
-        totals += SIMD8(weight, wx, wx * x, weight * level, wx * level, 0, 0, 0)
-        prefix[i] = totals
+        totals += SIMD4(weight, wx, wx * x, weight * level)
+        xy += wx * level
+        prefix.append(totals)
+        products.append(xy)
     }
 
     var result = [Float](repeating: 0, count: size)
@@ -65,8 +73,8 @@ private func estimateBarkNoise(_ levels: [Float], bounds packedBounds: [Int64],
         let high = Int(packedBounds[i] & 0xffff)
         guard low < 0, low > -size, high < size else { break }
         let reflected = prefix[-low]
-        fit = NoiseFit(prefix[high] + SIMD8(reflected[0], -reflected[1], reflected[2],
-                                             reflected[3], -reflected[4], 0, 0, 0))
+        fit = NoiseFit(prefix[high] + SIMD4(reflected[0], -reflected[1], reflected[2], reflected[3]),
+                       xy: products[high] + (-products[-low]))
         let value = fit.value(at: i)
         result[i] = (value < 0 ? 0 : value) - offset
         i += 1
@@ -75,7 +83,7 @@ private func estimateBarkNoise(_ levels: [Float], bounds packedBounds: [Int64],
         let low = Int(Int32(truncatingIfNeeded: packedBounds[i] >> 16))
         let high = Int(packedBounds[i] & 0xffff)
         guard (0..<size).contains(low), high < size else { break }
-        fit = NoiseFit(prefix[high] - prefix[low])
+        fit = NoiseFit(prefix[high] - prefix[low], xy: products[high] - products[low])
         let value = fit.value(at: i)
         result[i] = (value < 0 ? 0 : value) - offset
         i += 1
@@ -95,8 +103,8 @@ private func estimateBarkNoise(_ levels: [Float], bounds packedBounds: [Int64],
             guard high < size, low < 0 else { break }
             guard low > -size else { throw KernelFault.invalidAddress }
             let reflected = prefix[-low]
-            fit = NoiseFit(prefix[high] + SIMD8(reflected[0], -reflected[1], reflected[2],
-                                                 reflected[3], -reflected[4], 0, 0, 0))
+            fit = NoiseFit(prefix[high] + SIMD4(reflected[0], -reflected[1], reflected[2], reflected[3]),
+                       xy: products[high] + (-products[-low]))
             let value = fit.value(at: i) - offset
             if value < result[i] { result[i] = value }
             i += 1
@@ -105,7 +113,7 @@ private func estimateBarkNoise(_ levels: [Float], bounds packedBounds: [Int64],
             let high = i + window / 2
             let low = high - window
             guard high < size, low >= 0 else { break }
-            fit = NoiseFit(prefix[high] - prefix[low])
+            fit = NoiseFit(prefix[high] - prefix[low], xy: products[high] - products[low])
             let value = fit.value(at: i) - offset
             if value < result[i] { result[i] = value }
             i += 1
