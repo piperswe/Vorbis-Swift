@@ -5,6 +5,23 @@ import Vorbis
 @_spi(Port) @testable import VorbisDSP
 
 final class MemorySafetyTests: XCTestCase {
+    func testPCMCountOnlyAndReadKeepTheSameCursor() throws {
+        let kernel = Kernel()
+        let state = try kernel.allocate(144)
+        try kernel.store(state + 36, Int32(16))
+        try kernel.store(state + 40, Int32(-1))
+        XCTAssertEqual(try kernel.port_vorbis_synthesis_pcmout(state, 0), 0)
+        try kernel.store(state + 40, Int32(3))
+        XCTAssertEqual(try kernel.port_vorbis_synthesis_pcmout(state, 0), 13)
+        XCTAssertEqual(try kernel.port_vorbis_synthesis_read(state, 14), -131)
+        XCTAssertEqual(try kernel.load(state + 40, Int32.self), 3)
+        XCTAssertEqual(try kernel.port_vorbis_synthesis_read(state, 0), 0)
+        XCTAssertEqual(try kernel.port_vorbis_synthesis_read(state, 13), 0)
+        XCTAssertEqual(try kernel.port_vorbis_synthesis_pcmout(state, 0), 0)
+        XCTAssertEqual(try kernel.port_vorbis_synthesis_read(state, -1), 0)
+        XCTAssertEqual(try kernel.port_vorbis_synthesis_pcmout(state, 0), 1)
+    }
+
     func testIntegerPCMOutputReusesStorageAcrossReadsWithoutAliasing() throws {
         let kernel = Kernel()
         let original = try kernel.acquireIntegerPCMOutput(count: 512)
