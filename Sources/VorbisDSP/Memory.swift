@@ -291,6 +291,31 @@ private struct RegionStorage: Sendable {
         }
     }
 
+    mutating func packSurroundPCM16(planes: [Int], frames: Int, destination: Int, bias: Int32) {
+        let pairs = frames / 2
+        for pair in 0..<pairs {
+            let offset = pair * 8
+            // Each pair of channels supplies two frames in its low and high 32 bits.
+            let first = stereoPCM16Word(read(at: planes[0] + offset, width: 8),
+                                        read(at: planes[1] + offset, width: 8), bias: bias)
+            let second = stereoPCM16Word(read(at: planes[2] + offset, width: 8),
+                                         read(at: planes[3] + offset, width: 8), bias: bias)
+            let third = stereoPCM16Word(read(at: planes[4] + offset, width: 8),
+                                       read(at: planes[5] + offset, width: 8), bias: bias)
+            let low: UInt64 = 0xffff_ffff
+            let output = destination + pair * 24
+            write((first & low) | (second << 32), at: output, width: 8)
+            write((third & low) | (first & ~low), at: output + 8, width: 8)
+            write((second >> 32) | (third & ~low), at: output + 16, width: 8)
+        }
+        if !frames.isMultiple(of: 2) {
+            for (channel, plane) in planes.enumerated() {
+                let sample = UInt32(truncatingIfNeeded: read(at: plane + pairs * 8, width: 4))
+                write(pcm16(sample, bias: bias), at: destination + pairs * 24 + channel * 2, width: 2)
+            }
+        }
+    }
+
     @inline(__always)
     private func pack(_ low: Float, _ high: Float) -> UInt64 {
         UInt64(low.bitPattern) | (UInt64(high.bitPattern) << 32)
@@ -770,6 +795,20 @@ private struct MemoryRegion {
         guard abs(destination - first) >= count, abs(destination - second) >= count else { return false }
         arena.packStereoPCM16(left: first, right: second, frames: frames, destination: destination,
                              bias: signed ? 0 : 32768)
+        return true
+    }
+
+    func packSurroundPCM16(planes: [Int64], frames: Int, output: Int64, signed: Bool) throws -> Bool {
+        guard (1...8192).contains(frames), planes.count == 6,
+              planes.allSatisfy({ $0 >> 32 != 1 }) else { return false }
+        let sampleBytes = frames * 4
+        let outputBytes = frames * 12
+        let destination = try position(output, count: outputBytes)
+        let starts = try planes.map { try position($0, count: sampleBytes) }
+        guard starts.allSatisfy({ $0 + sampleBytes <= destination || $0 >= destination + outputBytes }) else {
+            return false
+        }
+        arena.packSurroundPCM16(planes: starts, frames: frames, destination: destination, bias: signed ? 0 : 32768)
         return true
     }
 

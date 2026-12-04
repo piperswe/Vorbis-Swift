@@ -91,6 +91,11 @@ extension Kernel {
             return
         }
 
+        if channels == 6, word == 2, bigEndian == 0,
+           try packSurroundPCM16(planes: planes, frames: frames, output: output, signed: signed != 0) {
+            return
+        }
+
         var bytes = [UInt8](repeating: 0, count: byteCount)
         if word == 1 {
             let bias: Int32 = signed == 0 ? 128 : 0

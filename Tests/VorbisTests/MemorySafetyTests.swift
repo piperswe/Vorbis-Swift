@@ -165,6 +165,41 @@ final class MemorySafetyTests: XCTestCase {
         }
     }
 
+    func testPackedSurroundPCMInterleavesSixChannelsAndPreservesAdjacentBytes() throws {
+        let kernel = Kernel()
+        let samples: [Float] = [-1, .nan, -0.5 / 32768, 1.5 / 32768, 0.5, 1, .infinity]
+        let planes = try (0..<6).map { _ in try kernel.allocate(Int64(samples.count * 4 + 8)) }
+        let outputBytes = samples.count * 12
+        let output = try kernel.allocate(Int64(outputBytes + 8))
+        let sentinel = [UInt8](repeating: 0x39, count: outputBytes + 8)
+        for offset in [0, 3] {
+            let addresses = planes.map { $0 + Int64(offset) }
+            for (channel, address) in addresses.enumerated() {
+                let channelSamples = (0..<samples.count).map { samples[($0 + channel) % samples.count] }
+                try kernel.writeFloats(channelSamples, at: address)
+            }
+            for bias in [Int32(0), 32768] {
+                try kernel.write(sentinel, at: output)
+                let destination = output + Int64(offset)
+                XCTAssertTrue(try kernel.packSurroundPCM16(planes: addresses, frames: samples.count,
+                                                            output: destination, signed: bias == 0))
+                var expected: [UInt8] = []
+                for frame in samples.indices {
+                    for channel in addresses.indices {
+                        let sample = samples[(frame + channel) % samples.count]
+                        let value = min(32767, max(-32768, kernel.referenceRound(Double(sample * 32768)))) + bias
+                        expected.append(UInt8(truncatingIfNeeded: value))
+                        expected.append(UInt8(truncatingIfNeeded: value >> 8))
+                    }
+                }
+                XCTAssertEqual(try kernel.bytes(at: destination, count: outputBytes), expected)
+                XCTAssertEqual(try kernel.bytes(at: output, count: offset), Array(sentinel.prefix(offset)))
+                XCTAssertEqual(try kernel.bytes(at: destination + Int64(outputBytes), count: 8 - offset),
+                               Array(sentinel.suffix(8 - offset)))
+            }
+        }
+    }
+
     func testCoupledMagnitudeMatchesReferenceAtSmallRoundingBoundaries() {
         let boundaries: [Float] = [0, -0.0, 0.25, 2.25, 6.25, 12.25]
         let powers = boundaries.flatMap { [$0.nextDown, $0, $0.nextUp] } + [.nan, .infinity, -.infinity]
