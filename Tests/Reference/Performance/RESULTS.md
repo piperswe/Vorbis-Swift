@@ -45,6 +45,7 @@ used 0.94× and 1.00× Xiph CPU in independent 13-round runs.
 | Stereo transient encode | 1.56× |
 | Stereo packet decode | 1.68–1.69× |
 | Stereo file decode | 1.71× |
+| Six-channel packet and file decode | 1.35–1.51× |
 | Mono packet decode | 2.15× |
 | Mono file decode | 2.26–2.29× |
 
@@ -60,6 +61,7 @@ from sustained workloads.
 - [Earlier silence runs](results/combined-silent-stereo-encode-first.txt) and [repeat](results/combined-silent-stereo-encode-repeat.txt)
 - [Short decode](results/combined-aligned-setup-short.txt)
 - [Stereo decode](results/combined-aligned-setup-stereo.txt)
+- [Six-channel decode](results/selected-surround-decode.txt)
 - [Mono decode](results/combined-aligned-setup-mono.txt)
 
 ## Validation
@@ -74,3 +76,4 @@ bit. The reference coverage allows Float32 error up to 2e-5.
 
 - [Exact encoded streams](results/combined-aligned-setup-packet-checks.txt)
 - [Decoder sample differences](results/combined-aligned-setup-sample-differences.txt)
+- [Exact surround and silence PCM](results/selected-surround-and-silence-exact.txt)
