@@ -947,9 +947,10 @@ private struct MemoryRegion {
         let count = plan.size * 2
         let first = (try position(previous.left, count: count), try position(previous.right, count: count))
         let second = (try position(next.left, count: count), try position(next.right, count: count))
-        let positions = [first.0, first.1, second.0, second.1].sorted()
-        guard positions.allSatisfy({ $0.isMultiple(of: 8) }),
-              zip(positions, positions.dropFirst()).allSatisfy({ $1 - $0 >= count }) else {
+        guard (first.0 | first.1 | second.0 | second.1).isMultiple(of: 8),
+              abs(first.0 - first.1) >= count, abs(second.0 - second.1) >= count,
+              abs(first.0 - second.0) >= count, abs(first.0 - second.1) >= count,
+              abs(first.1 - second.0) >= count, abs(first.1 - second.1) >= count else {
             throw KernelFault.invalidAddress
         }
         arena.overlapStereoInverseWork(work, plan: plan, weights: weights, previous: first, next: second)
