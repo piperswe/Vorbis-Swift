@@ -75,7 +75,7 @@ def emit(name, f):
     if name == 'ov_read_filter':
         lines += [
             '    if v_word == 2, v_bigendianp == 0, v_filter == 0,',
-            '       let packed = try readStereoPCM16(v_vf, output: v_buffer, byteLimit: v_length,',
+            '       let packed = try readDirectPCM16(v_vf, output: v_buffer, byteLimit: v_length,',
             '                                       signed: v_sgned != 0, bitstream: v_bitstream) {',
             '        return packed',
             '    }',

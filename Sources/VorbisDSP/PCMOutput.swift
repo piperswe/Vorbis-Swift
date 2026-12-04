@@ -36,7 +36,7 @@ extension Kernel {
         }
     }
 
-    func readStereoPCM16(_ file: Int64, output: Int64, byteLimit: Int32,
+    func readDirectPCM16(_ file: Int64, output: Int64, byteLimit: Int32,
                          signed: Bool, bitstream: Int64) throws -> Int64? {
         guard try load(file + 128, Int32.self) >= 2 else { return nil }
         let state = try displaced(file, 576)
@@ -56,22 +56,37 @@ extension Kernel {
 
         guard available > 0 else { return Int64(available) }
         let info = try load(state + 8, Int64.self)
-        guard try load(info + 4, Int32.self) == 2 else { return nil }
-        let frames = min(available, byteLimit / 4)
+        let channels = try load(info + 4, Int32.self)
+        guard channels == 1 || channels == 2 || channels == 6 else { return nil }
+        let frameBytes = channels * 2
+        let frames = min(available, byteLimit / frameBytes)
         guard frames > 0 else { return -131 }
         let planes = try load(state + 16, Int64.self)
         let offset = Int64(try load(state + 40, Int32.self)) * 4
-        let left = try displaced(load(planes, Int64.self), offset)
-        let right = try displaced(load(planes + 8, Int64.self), offset)
-        guard try packStereoPCM16(left: left, right: right, frames: Int(frames), output: output,
-                                  signed: signed) else { return nil }
+        switch channels {
+        case 1:
+            let first = try displaced(load(planes, Int64.self), offset)
+            guard try packMonoPCM16(source: first, frames: Int(frames), output: output,
+                                    signed: signed) else { return nil }
+        case 2:
+            let first = try displaced(load(planes, Int64.self), offset)
+            let second = try displaced(load(planes + 8, Int64.self), offset)
+            guard try packStereoPCM16(left: first, right: second, frames: Int(frames), output: output,
+                                      signed: signed) else { return nil }
+        case 6:
+            let addresses = try int64s(at: planes, count: 6).map { try displaced($0, offset) }
+            guard try packSixChannelPCM16(planes: addresses, frames: Int(frames), output: output,
+                                          signed: signed) else { return nil }
+        default:
+            return nil
+        }
 
         _ = try port_vorbis_synthesis_read(state, frames)
         let halfRate = try port_vorbis_synthesis_halfrate_p(load(file + 104, Int64.self))
         let previousOffset = try load(file + 120, Int64.self)
         try store(file + 120, previousOffset &+ (Int64(frames) << halfRate))
         if bitstream != 0 { try store(bitstream, load(file + 144, Int32.self)) }
-        return Int64(frames) * 4
+        return Int64(frames) * Int64(frameBytes)
     }
 
     func packIntegerPCM(_ pcmPointer: Int64, _ output: Int64, _ sampleCount: Int64,

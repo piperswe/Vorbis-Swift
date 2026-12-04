@@ -291,28 +291,73 @@ private struct RegionStorage: Sendable {
         }
     }
 
+    @inline(__always)
+    private func sixChannelPCM16Words(_ a: UInt64, _ b: UInt64, _ c: UInt64,
+                                      _ d: UInt64, _ e: UInt64, _ f: UInt64,
+                                      bias: Int32) -> (UInt64, UInt64, UInt64) {
+        // Each pair of channels supplies two frames in its low and high 32 bits.
+        let first = stereoPCM16Word(a, b, bias: bias)
+        let second = stereoPCM16Word(c, d, bias: bias)
+        let third = stereoPCM16Word(e, f, bias: bias)
+        let low: UInt64 = 0xffff_ffff
+        return ((first & low) | (second << 32),
+                (third & low) | (first & ~low),
+                (second >> 32) | (third & ~low))
+    }
+
     mutating func packSixChannelPCM16(planes: [Int], frames: Int, destination: Int, bias: Int32) {
         let pairs = frames / 2
-        for pair in 0..<pairs {
-            let offset = pair * 8
-            // Each pair of channels supplies two frames in its low and high 32 bits.
-            let first = stereoPCM16Word(read(at: planes[0] + offset, width: 8),
-                                        read(at: planes[1] + offset, width: 8), bias: bias)
-            let second = stereoPCM16Word(read(at: planes[2] + offset, width: 8),
-                                         read(at: planes[3] + offset, width: 8), bias: bias)
-            let third = stereoPCM16Word(read(at: planes[4] + offset, width: 8),
-                                       read(at: planes[5] + offset, width: 8), bias: bias)
-            let low: UInt64 = 0xffff_ffff
-            let output = destination + pair * 24
-            write((first & low) | (second << 32), at: output, width: 8)
-            write((third & low) | (first & ~low), at: output + 8, width: 8)
-            write((second >> 32) | (third & ~low), at: output + 16, width: 8)
+        if destination.isMultiple(of: 8), planes.allSatisfy({ $0.isMultiple(of: 8) }) {
+            let a = planes[0] >> 3, b = planes[1] >> 3, c = planes[2] >> 3
+            let d = planes[3] >> 3, e = planes[4] >> 3, f = planes[5] >> 3
+            let start = destination >> 3
+            for pair in 0..<pairs {
+                let (first, second, third) = sixChannelPCM16Words(words[a + pair], words[b + pair], words[c + pair],
+                                                                words[d + pair], words[e + pair], words[f + pair],
+                                                                bias: bias)
+                let output = start + pair * 3
+                words[output] = first
+                words[output + 1] = second
+                words[output + 2] = third
+            }
+        } else {
+            for pair in 0..<pairs {
+                let offset = pair * 8
+                let (first, second, third) = sixChannelPCM16Words(
+                    read(at: planes[0] + offset, width: 8), read(at: planes[1] + offset, width: 8),
+                    read(at: planes[2] + offset, width: 8), read(at: planes[3] + offset, width: 8),
+                    read(at: planes[4] + offset, width: 8), read(at: planes[5] + offset, width: 8), bias: bias
+                )
+                let output = destination + pair * 24
+                write(first, at: output, width: 8)
+                write(second, at: output + 8, width: 8)
+                write(third, at: output + 16, width: 8)
+            }
         }
         if !frames.isMultiple(of: 2) {
             for (channel, plane) in planes.enumerated() {
                 let sample = UInt32(truncatingIfNeeded: read(at: plane + pairs * 8, width: 4))
                 write(pcm16(sample, bias: bias), at: destination + pairs * 24 + channel * 2, width: 2)
             }
+        }
+    }
+
+    mutating func packMonoPCM16(source: Int, frames: Int, destination: Int, bias: Int32) {
+        let groups = frames / 4
+        for group in 0..<groups {
+            let offset = group * 16
+            let first = read(at: source + offset, width: 8)
+            let second = read(at: source + offset + 8, width: 8)
+            let interleaved = stereoPCM16Word(first, second, bias: bias)
+            // Restore sample order after the two-lane pack.
+            let packed = (interleaved & 0xffff_0000_0000_ffff)
+                | ((interleaved & 0x0000_0000_ffff_0000) << 16)
+                | ((interleaved & 0x0000_ffff_0000_0000) >> 16)
+            write(packed, at: destination + group * 8, width: 8)
+        }
+        for frame in groups * 4..<frames {
+            let sample = UInt32(truncatingIfNeeded: read(at: source + frame * 4, width: 4))
+            write(pcm16(sample, bias: bias), at: destination + frame * 2, width: 2)
         }
     }
 
@@ -784,6 +829,17 @@ private struct MemoryRegion {
             samples[i] = samples[i] * weights[weights.count - 1 - i] + next[i] * weights[i]
         }
         try writeFloats(samples, at: previous)
+    }
+
+    func packMonoPCM16(source: Int64, frames: Int, output: Int64, signed: Bool) throws -> Bool {
+        guard (1...8192).contains(frames), source >> 32 != 1 else { return false }
+        let sampleBytes = frames * 4
+        let outputBytes = frames * 2
+        let destination = try position(output, count: outputBytes)
+        let start = try position(source, count: sampleBytes)
+        guard start + sampleBytes <= destination || start >= destination + outputBytes else { return false }
+        arena.packMonoPCM16(source: start, frames: frames, destination: destination, bias: signed ? 0 : 32768)
+        return true
     }
 
     func packStereoPCM16(left: Int64, right: Int64, frames: Int, output: Int64, signed: Bool) throws -> Bool {
