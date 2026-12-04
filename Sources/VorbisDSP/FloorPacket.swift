@@ -265,7 +265,7 @@ struct FloorEncodingPlan {
     }
 }
 
-struct FloorDecodingPlan {
+final class FloorDecodingPlan {
     private struct Partition {
         let start: Int
         let dimensions: Int

@@ -171,7 +171,7 @@ final class ResidueCodebook {
     }
 }
 
-struct ResidueDecodingPlan {
+final class ResidueDecodingPlan {
     let start: Int
     let end: Int
     let grouping: Int
