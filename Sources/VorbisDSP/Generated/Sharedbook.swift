@@ -894,6 +894,7 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_vorbis_book_clear(_ v_b: Int64) throws -> Void {
+        residueEncodingBooks.removeValue(forKey: v_b)
         let v_valuelist: Int64 = try displaced(v_b, 32)
         let v_value2: Int64 = try load(v_valuelist, Int64.self)
         let v_tobool: Bool = v_value2 != 0
@@ -986,6 +987,7 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_vorbis_book_init_decode(_ v_c: Int64, _ v_s: Int64) throws -> Int32 {
+        if let result = try initializeDecodingCodebook(v_c, v_s) { return result }
         var v_call: Int64 = 0
         var v_call183: Int32 = 0
         var v_conv213: Int32 = 0
@@ -1090,7 +1092,7 @@ extension Kernel {
                 let v_value45: Int64 = try load(v_entries14, Int64.self)
                 let v_used_entries15: Int64 = try displaced(v_c, 16)
                 let v_value47: Int64 = try load(v_used_entries15, Int64.self)
-                v_call = try port__make_words(v_value43, v_value45, v_value47)
+                v_call = try makeCodewords(v_value43, v_value45, v_value47)
                 let v_conv16: Int64 = Int64(truncatingIfNeeded: v_n_0)
                 let v_mul: Int64 = 8 &* v_conv16
                 v_value52 = try allocate(scaled(Int64(v_mul), 1))
@@ -1648,7 +1650,7 @@ extension Kernel {
         let v_value19: Int64 = try load(v_lengthlist, Int64.self)
         let v_entries5: Int64 = try displaced(v_s, 8)
         let v_value21: Int64 = try load(v_entries5, Int64.self)
-        let v_call: Int64 = try port__make_words(v_value19, v_value21, 0)
+        let v_call: Int64 = try makeCodewords(v_value19, v_value21, 0)
         let v_codelist: Int64 = try displaced(v_c, 40)
         try store(v_codelist, Int64(v_call))
         let v_call6: Int64 = try port__book_maptype1_quantvals(v_s)

@@ -1,0 +1,2 @@
+33a42c94c4a7b26e8305bd2f5af69f592d82cf5d93cb5e2f3180e7539d5a3f3f  pass530-managed-surround-4096/tonal.ogg
+dc819338d0b4493d5eceac7e6df90255a505e3afafab7a7a500cd2226eda3c86  pass530-managed-surround-4096/transient.ogg

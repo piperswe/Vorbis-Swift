@@ -517,6 +517,7 @@ extension Kernel {
     }
 
     func port__fetch_and_process_packet(_ v_vf: Int64, _ v_op_in: Int64, _ v_readp: Int32, _ v_spanp: Int32) throws -> Int32 {
+        var preparedReader: PacketBitReader?
         var v_add64: Int64 = 0
         var v_call: Int32 = 0
         var v_call10: Int32 = 0
@@ -596,7 +597,10 @@ extension Kernel {
                 let v_tobool: Bool = v_op_in_addr_1 != 0
                 v_op_in_addr_1_op = v_tobool ? v_op_in_addr_1 : v_op
                 let v_os: Int64 = try displaced(v_vf, 168)
-                v_call10 = try port_ogg_stream_packetout(v_os, v_op_in_addr_1_op)
+                let packet = try fileSynthesisPacketOut(v_os, v_op_in_addr_1_op,
+                                                         usesPrivateRecord: v_op_in_addr_1 == 0)
+                v_call10 = packet.status
+                preparedReader = packet.reader
                 let v_cmp11: Bool = v_call10 == -1
                 if v_cmp11 {
                     v_retval_0 = -3
@@ -618,30 +622,22 @@ extension Kernel {
                 let v_granulepos16: Int64 = try displaced(v_op_in_addr_1_op, 32)
                 v_value49 = try load(v_granulepos16, Int64.self)
                 let v_vb: Int64 = try displaced(v_vf, 720)
-                let v_call17: Int32 = try port_vorbis_synthesis(v_vb, v_op_in_addr_1_op)
-                let v_tobool18: Bool = v_call17 != 0
-                if v_tobool18 {
-                    v_op_in_addr_1 = 0
-                    block = 5
-                    continue
-                }
-                block = 8
-                continue
-            case 8: // if.then19
                 let v_vd: Int64 = try displaced(v_vf, 576)
-                let v_call20: Int32 = try port_vorbis_synthesis_pcmout(v_vd, 0)
-                let v_tobool21: Bool = v_call20 != 0
-                if v_tobool21 {
+                let synthesis = try synthesizeFilePacket(state: v_vd, block: v_vb, packet: v_op_in_addr_1_op,
+                                                         preparedReader: preparedReader)
+                if synthesis.pcmPending {
                     v_retval_0 = -129
                     block = 40
+                    continue
+                }
+                if synthesis.status != 0 {
+                    v_op_in_addr_1 = 0
+                    block = 5
                     continue
                 }
                 block = 9
                 continue
             case 9: // if.end23
-                let v_vd24: Int64 = try displaced(v_vf, 576)
-                let v_vb25: Int64 = try displaced(v_vf, 720)
-                _ = try port_vorbis_synthesis_blockin(v_vd24, v_vb25)
                 let v_vd27: Int64 = try displaced(v_vf, 576)
                 let v_call28: Int32 = try port_vorbis_synthesis_pcmout(v_vd27, 0)
                 let v_shl: Int32 = v_call28 << v_call7
@@ -5547,6 +5543,11 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_ov_read_filter(_ v_vf: Int64, _ v_buffer: Int64, _ v_length: Int32, _ v_bigendianp: Int32, _ v_word: Int32, _ v_sgned: Int32, _ v_bitstream: Int64, _ v_filter: Int64, _ v_filter_param: Int64) throws -> Int64 {
+        if v_word == 2, v_bigendianp == 0, v_filter == 0,
+           let packed = try readDirectPCM16(v_vf, output: v_buffer, byteLimit: v_length,
+                                           signed: v_sgned != 0, bitstream: v_bitstream) {
+            return packed
+        }
         var v_add_ptr: Int64 = 0
         var v_add_ptr113: Int64 = 0
         var v_add_ptr131: Int64 = 0
@@ -5731,6 +5732,11 @@ extension Kernel {
                 block = 13
                 continue
             case 13: // if.end47
+                if v_word == 1 || v_word == 2 {
+                    try packIntegerPCM(v_pcm, v_buffer, v_samples_0, v_conv26, v_word, v_sgned, v_bigendianp)
+                    block = 49
+                    continue
+                }
                 let v_cmp48: Bool = v_word == 1
                 if v_cmp48 {
                     block = 14

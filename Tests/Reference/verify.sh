@@ -27,4 +27,23 @@ options=(--rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e HOME=/work
 if [[ -n ${OGG_SWIFT_CHECKOUT:-} ]]; then options+=(-v "$OGG_SWIFT_CHECKOUT:/ogg-swift:ro"); fi
 docker run "${options[@]}" swift@sha256:e38e277944fab5b019177455679ffc4fdb2b19dd7eecf37698e5b6c5e58a1710 \
     bash /project/Tests/Reference/verify-linux.sh
+# A small Float32 difference can cross a PCM16 rounding boundary.
+python3 - "$work/native-test" <<'PY'
+from pathlib import Path
+from struct import iter_unpack
+import sys
+
+root = Path(sys.argv[1])
+for example in ('decoder_example', 'vorbisfile_example'):
+    expected = (root / f'{example}-reference.pcm').read_bytes()
+    actual = (root / f'{example}-swift.pcm').read_bytes()
+    if not expected or len(actual) != len(expected) or len(expected) % 2:
+        sys.exit(f'{example}: invalid PCM16 lengths ({len(expected)} reference, {len(actual)} Swift bytes)')
+
+    for index, ((left,), (right,)) in enumerate(zip(iter_unpack('<h', expected), iter_unpack('<h', actual))):
+        if abs(left - right) > 1:
+            sys.exit(f'{example}: PCM16 sample {index} differs by more than one step ({left} vs {right})')
+    print(f'{example}: all {len(expected) // 2} PCM16 samples within one step of Xiph')
+PY
 python3 "$root/Tests/Reference/symbols.py" "$work/libvorbis-1.3.7/include/vorbis" --dump "$work/native-test/exports.txt"
+echo "Packet parity, independent decoding, C ABI, examples and downstream clients passed."

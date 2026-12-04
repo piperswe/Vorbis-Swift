@@ -91,6 +91,10 @@ public struct VorbisComments: Equatable, Sendable {
 public struct VorbisPCM: Sendable, Equatable {
     public let channels: [[Float]]
     public let frameCount: Int
+    init(channels: [[Float]], frameCount: Int) {
+        self.channels = channels
+        self.frameCount = frameCount
+    }
     init(_ kernel: Kernel, _ planes: Int64, channels: Int, count: Int) throws {
         frameCount = count
         guard (0...255).contains(channels) else { throw KernelFault.invalidSize }
@@ -124,16 +128,8 @@ final class CodecState {
 }
 
 func withPacket<T>(_ kernel: Kernel, _ packet: OggPacket, _ body: (Int64) throws -> T) throws -> T {
-    let bytes = try Record(kernel, Int64(packet.bytes.count))
-    try kernel.write(packet.bytes, at: bytes.addr)
-    let record = try Record(kernel, 48)
-    try record.set(bytes.addr)
-    try record.set(Int64(packet.bytes.count), at: 8)
-    try record.set(Int64(packet.isBeginning ? 1 : 0), at: 16)
-    try record.set(Int64(packet.isEnd ? 1 : 0), at: 24)
-    try record.set(packet.granulePosition, at: 32)
-    try record.set(packet.number, at: 40)
-    return try body(record.addr)
+    try kernel.withPacketRecord(packet.bytes, beginning: packet.isBeginning ? 1 : 0, end: packet.isEnd ? 1 : 0,
+                                granule: packet.granulePosition, number: packet.number, body)
 }
 
 func copyPacket(_ record: Record) throws -> OggPacket {
@@ -171,12 +167,13 @@ public final class VorbisDecoder {
     public func decode(_ packet: OggPacket) throws -> VorbisPCM {
         do {
             guard !packet.bytes.isEmpty, packet.bytes.count <= Int(Int32.max) else { throw VorbisError.badPacket }
-            try withPacket(kernel, packet) { try checked(kernel.port_vorbis_synthesis(state.block.addr, $0)) }
-            try checked(kernel.port_vorbis_synthesis_blockin(state.dsp.addr, state.block.addr))
-            let planes = try Record(kernel, 8)
-            let count = try kernel.port_vorbis_synthesis_pcmout(state.dsp.addr, planes.addr)
+            try withPacket(kernel, packet) { address in
+                try checked(kernel.decodeSwiftPacket(state: state.dsp.addr, block: state.block.addr, packet: address))
+            }
+            let count = try kernel.port_vorbis_synthesis_pcmout(state.dsp.addr, 0)
             guard count >= 0 else { throw VorbisError(count) }
-            let pcm = try VorbisPCM(kernel, planes.get(Int64.self), channels: info.channels, count: Int(count))
+            let channels = try kernel.copySwiftPCM(state: state.dsp.addr, channels: info.channels, frames: Int(count))
+            let pcm = VorbisPCM(channels: channels, frameCount: Int(count))
             try checked(kernel.port_vorbis_synthesis_read(state.dsp.addr, count))
             return pcm
         } catch is KernelFault { throw VorbisError.badPacket }

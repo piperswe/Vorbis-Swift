@@ -2059,6 +2059,7 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_vorbis_synthesis_blockin(_ v_v: Int64, _ v_vb: Int64) throws -> Int32 {
+        if try advanceSteadySynthesis(v_v, block: v_vb) { return 0 }
         var v__conv31: Int32 = 0
         var v_add_ptr: Int64 = 0
         var v_add_ptr134: Int64 = 0
@@ -2257,13 +2258,7 @@ extension Kernel {
                 block = 8
                 continue
             case 8: // for.cond
-                let v_channels: Int64 = try displaced(v_value3, 4)
-                let v_value124: Int32 = try load(v_channels, Int32.self)
-                let v_cmp43: Bool = v_j_0 < v_value124
-                if v_cmp43 {
-                    block = 9
-                    continue
-                }
+                try overlapSynthesis(v_v, v_vb, v_value7, v_value9, v__conv31, v_conv31_, v_conv, v_conv25, v_conv31)
                 block = 30
                 continue
             case 9: // for.body
@@ -3263,6 +3258,7 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_vorbis_synthesis_pcmout(_ v_v: Int64, _ v_pcm: Int64) throws -> Int32 {
+        if v_pcm == 0, v_v >> 32 != 1 { return try pendingSynthesisSamples(v_v) }
         var v_i_0: Int32 = 0
         var v_inc: Int32 = 0
         var v_retval_0: Int32 = 0
@@ -3330,6 +3326,7 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_vorbis_synthesis_read(_ v_v: Int64, _ v_n: Int32) throws -> Int32 {
+        if v_v >> 32 != 1 { return try consumeSynthesisSamples(v_v, count: v_n) }
         var v_retval_0: Int32 = 0
         var block = 0
         while true {

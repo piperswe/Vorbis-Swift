@@ -36,6 +36,12 @@ enum NativeRecordKind {
     }
 }
 
+struct NativeFileHeaderState: Equatable {
+    let links: Int32
+    let ready: Int32
+    let currentLink: Int32
+}
+
 final class NativeRecord {
     let host: Int
     let address: Int64
@@ -47,6 +53,7 @@ final class NativeRecord {
     var aliases: [Int] = []
     var fileInfoBase: Int64 = 0
     var fileCommentBase: Int64 = 0
+    var fileHeaderState: NativeFileHeaderState?
     var commentList: Int64?
     var commentVendor: Int64?
     var commentCount: Int?
@@ -159,17 +166,8 @@ final class NativeBridge: @unchecked Sendable {
         guard let source = nativePointer(host, ogg_packet.self)?.pointee,
               source.bytes >= 0, source.bytes == 0 || source.packet != nil else { throw KernelFault.invalidAddress }
         let bytes = Array(UnsafeBufferPointer(start: source.packet, count: source.bytes))
-        return try withBytes(bytes) { payload in
-            let address = try kernel.allocate(48)
-            defer { kernel.release(address) }
-            try kernel.store(address, payload)
-            try kernel.store(address + 8, Int64(source.bytes))
-            try kernel.store(address + 16, Int64(source.b_o_s))
-            try kernel.store(address + 24, Int64(source.e_o_s))
-            try kernel.store(address + 32, Int64(source.granulepos))
-            try kernel.store(address + 40, Int64(source.packetno))
-            return try body(address)
-        }
+        return try kernel.withPacketRecord(bytes, beginning: Int64(source.b_o_s), end: Int64(source.e_o_s),
+                                           granule: Int64(source.granulepos), number: Int64(source.packetno), body)
     }
 
     func outputPacket(_ address: Int64, to host: Int, storage: NativeStorage?, owned: Bool = false) throws {

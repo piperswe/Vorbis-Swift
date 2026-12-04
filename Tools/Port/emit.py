@@ -70,7 +70,58 @@ def emit(name, f):
     lines = [signature(name, f, visibility)+' {']
     if name == 'vorbis_ftoi':
         return lines + ['    referenceRound(v_f)', '}']
+    if name == 'vorbis_synthesis':
+        table = next(i['args'][0] for _, block in f['blocks'] for i in block
+                     if i['op'] == 'getelementptr' and i['args'][0].startswith('&'))
+        return lines + [
+            '    try synthesizePacket(v_vb, v_op, mappings: ' + value(table) + ')',
+            '}',
+            '',
+            'func synthesizePacketWithReader(_ v_vb: Int64, _ v_op: Int64, _ reader: PacketBitReader?) throws -> Int32 {',
+            '    try synthesizePacket(v_vb, v_op, mappings: ' + value(table) + ', preparedReader: reader)',
+            '}',
+        ]
+    if name == 'vorbis_synthesis_pcmout':
+        lines.append('    if v_pcm == 0, v_v >> 32 != 1 { return try pendingSynthesisSamples(v_v) }')
+    if name == 'vorbis_synthesis_read':
+        lines.append('    if v_v >> 32 != 1 { return try consumeSynthesisSamples(v_v, count: v_n) }')
+    if name == 'vorbis_synthesis_blockin':
+        lines.append('    if try advanceSteadySynthesis(v_v, block: v_vb) { return 0 }')
+    if name == 'ov_read_filter':
+        lines += [
+            '    if v_word == 2, v_bigendianp == 0, v_filter == 0,',
+            '       let packed = try readDirectPCM16(v_vf, output: v_buffer, byteLimit: v_length,',
+            '                                       signed: v_sgned != 0, bitstream: v_bitstream) {',
+            '        return packed',
+            '    }',
+        ]
+    if name == 'vorbis_book_init_decode':
+        lines.append('    if let result = try initializeDecodingCodebook(v_c, v_s) { return result }')
+    if name == 'vorbis_lpc_from_data':
+        lines.append('    if let result = try fitLinearPrediction(v_data, v_lpci, count: v_n, order: v_m) { return result }')
+    if name == 'vorbis_lpc_predict':
+        lines.append('    if try extrapolateLinearPrediction(v_coeff, v_prime, order: v_m, v_data, count: v_n) { return }')
+    if name == '_ve_envelope_search':
+        lines.append('    if let result = try checkedEnvelopeSearch(v_v) { return result }')
+    if name == '_ve_envelope_clear':
+        lines.append('    envelopeAmplitudePlans.removeValue(forKey: v_e)')
+    if name == '_vp_psy_clear':
+        lines.append('    noiseMaskPlans.removeValue(forKey: v_p)')
+        lines.append('    toneMaskPlans.removeValue(forKey: v_p)')
+    if name == 'vorbis_book_clear':
+        lines.append('    residueEncodingBooks.removeValue(forKey: v_b)')
+    if name == 'floor1_free_look':
+        lines.extend(('    floorEncoders.removeValue(forKey: v_i)', '    floorDecoders.removeValue(forKey: v_i)'))
+    if name == 'res0_free_look':
+        lines.append('    residueDecodingPlans.removeValue(forKey: v_i)')
+        lines.append('    residueForwardPaths.removeValue(forKey: v_i)')
+    if name == 'res2_forward':
+        lines.append('    if let result = try forwardInterleavedResidue(v_opb, v_vb, v_vl, v_in, v_nonzero, v_ch, v_partword) { return result }')
     blocks = dict(f['blocks'])
+    if name == 'render_line':
+        table = next(i['args'][0] for instrs in blocks.values() for i in instrs
+                     if i['op'] == 'getelementptr' and i['args'][0].startswith('&'))
+        return lines + ['    try renderFloorLine(v_n, v_x0, v_x1, v_y0, v_y1, v_d, ' + value(table) + ')', '}']
     ids = {b:i for i,b in enumerate(blocks)}
     origins, phis, shared, used = {}, {}, set(), set()
     writer_buffers = {
@@ -90,7 +141,18 @@ def emit(name, f):
                 if isinstance(token,str) and token.startswith('%') and token[1:] in origins:
                     used.add(token[1:])
                     if origins[token[1:]][0] != b or i['op']=='phi': shared.add(token[1:])
+    if name == 'mapping0_forward':
+        lines.append('    var pendingNoise: (source: Int64, mask: [Float])?')
+        lines.append('    var silentStereoSpectrum = false')
+    if name == '_fetch_and_process_packet':
+        lines.append('    var preparedReader: PacketBitReader?')
+    spectrum_locals = {'add97', 'conv43', 'global_ampmax_1', 'inc', 'inc160',
+                       'j_0', 'j_1', 'scale', 'temp', 'value225', 'value88'}
     for n in sorted(shared):
+        if name == 'mapping0_forward' and ident(n) in spectrum_locals:
+            continue
+        if name == 'mapping0_inverse' and n == 'sub':
+            continue
         t=origins[n][1]
         lines.append('    var '+var(n)+': '+types[t]+' = '+value('0',t))
     if any(i['op']=='alloca' for instrs in blocks.values() for i in instrs):
@@ -101,9 +163,101 @@ def emit(name, f):
     if many: lines += ['    var block = 0', '    while true {','        switch block {']
     indent = '            ' if many else '    '
     for b,instrs in blocks.items():
+        if name == 'mapping0_forward' and b in ('for.cond65', 'for.body68', 'if.then',
+                'for.inc', 'for.end', 'if.then102', 'if.end105', 'if.then110',
+                'for.inc114', 'for.cond146', 'for.body150'):
+            continue
+        if name == '_fetch_and_process_packet' and b == 'if.then19':
+            continue
         if many: lines.append('        case '+str(ids[b])+': // '+b)
         start = len(lines)
+        if name == 'mapping0_forward' and b == 'for.end161':
+            lines += [
+                indent + 'if silentStereoSpectrum,',
+                indent + '   try silentStereoFloorIsAbsent(v_value8, backend: v_value12, mapping: v_value53, submap: v_value250) {',
+                indent + '    block = ' + str(ids['for.inc262']),
+                indent + '    continue',
+                indent + '}',
+            ]
+        if name == 'mapping0_forward' and b == 'for.cond':
+            lines += [
+                indent + 'let v_channels23: Int64 = try displaced(v_value6, 4)',
+                indent + 'let v_value76: Int32 = try load(v_channels23, Int32.self)',
+                indent + 'if v_i_0 == 0, v_value76 == 2,',
+                indent + '   let peaks = try analyzeStereoChannels(v_vb, v_value12, v_value8, v_value16, v_call10, v_call, v_value44) {',
+                indent + '    if peaks.left > v_global_ampmax_0 { v_global_ampmax_0 = peaks.left }',
+                indent + '    if peaks.right > v_global_ampmax_0 { v_global_ampmax_0 = peaks.right }',
+                indent + '    silentStereoSpectrum = peaks.silent',
+                indent + '    v_i_0 = 2',
+                indent + '    block = ' + str(ids['for.end115']),
+                indent + '    continue',
+                indent + '}',
+                indent + 'let v_cmp: Bool = v_i_0 < v_value76',
+                indent + 'if v_cmp {',
+                indent + '    block = ' + str(ids['for.body']),
+                indent + '    continue',
+                indent + '}',
+                indent + 'block = ' + str(ids['for.end115']),
+                indent + 'continue',
+            ]
+            continue
+        if name == 'mapping0_forward' and b == 'for.body':
+            lines += [
+                indent + 'let peak = try analyzeChannel(v_vb, v_value12, v_value8, v_value16, v_i_0, v_call10, v_call, v_value44)',
+                indent + 'if peak > v_global_ampmax_0 { v_global_ampmax_0 = peak }',
+                indent + 'v_i_0 &+= 1',
+                indent + 'block = ' + str(ids['for.cond']),
+                indent + 'continue',
+            ]
+            continue
+        if name == '_fetch_and_process_packet' and b == 'if.then15':
+            lines += [
+                indent + 'let v_granulepos16: Int64 = try displaced(v_op_in_addr_1_op, 32)',
+                indent + 'v_value49 = try load(v_granulepos16, Int64.self)',
+                indent + 'let v_vb: Int64 = try displaced(v_vf, 720)',
+                indent + 'let v_vd: Int64 = try displaced(v_vf, 576)',
+                indent + 'let synthesis = try synthesizeFilePacket(state: v_vd, block: v_vb, packet: v_op_in_addr_1_op,',
+                indent + '                                         preparedReader: preparedReader)',
+                indent + 'if synthesis.pcmPending {',
+                indent + '    v_retval_0 = -129',
+                indent + '    block = ' + str(ids['return']),
+                indent + '    continue',
+                indent + '}',
+                indent + 'if synthesis.status != 0 {',
+                indent + '    v_op_in_addr_1 = 0',
+                indent + '    block = ' + str(ids['while.body9']),
+                indent + '    continue',
+                indent + '}',
+                indent + 'block = ' + str(ids['if.end23']),
+                indent + 'continue',
+            ]
+            continue
+        if name == 'mapping0_inverse' and b == 'for.end117':
+            lines += [
+                indent + 'try undoCoupling(v_vb, v_l, v_conv3, v_value5)',
+                indent + 'v_i_4 = 0',
+                indent + 'block = ' + str(ids['for.cond184']),
+                indent + 'continue',
+            ]
+            continue
+        if name == 'ov_read_filter' and b == 'if.end47':
+            lines += [
+                indent + 'if v_word == 1 || v_word == 2 {',
+                indent + '    try packIntegerPCM(v_pcm, v_buffer, v_samples_0, v_conv26, v_word, v_sgned, v_bigendianp)',
+                indent + '    block = ' + str(ids['if.end244']),
+                indent + '    continue',
+                indent + '}',
+            ]
+        if name == 'vorbis_synthesis_blockin' and b == 'for.cond':
+            lines += [
+                indent + 'try overlapSynthesis(v_v, v_vb, v_value7, v_value9, v__conv31, v_conv31_, v_conv, v_conv25, v_conv31)',
+                indent + 'block = ' + str(ids['for.end247']),
+                indent + 'continue',
+            ]
+            continue
         def jump(dest):
+            if name == 'mapping0_forward' and b == 'for.body128':
+                return ['block = ' + str(ids['for.end161']), 'continue']
             dest=dest.removeprefix('%')
             assigns=[]
             for p in phis.get(dest,[]):
@@ -118,6 +272,18 @@ def emit(name, f):
             return out+['block = '+str(ids[dest]),'continue']
         for i in instrs:
             op,t,a = i['op'],i['type'],i['args']
+            if name == '_fetch_and_process_packet' and b == 'while.body9' and i['id'] == 'call10':
+                lines.extend([
+                    indent + 'let packet = try fileSynthesisPacketOut(v_os, v_op_in_addr_1_op,',
+                    indent + '                                         usesPrivateRecord: v_op_in_addr_1 == 0)',
+                    indent + 'v_call10 = packet.status',
+                    indent + 'preparedReader = packet.reader',
+                ])
+                continue
+            if name == '_fetch_and_process_packet' and b == 'if.end23' and (
+                    i['id'] in ('vd24', 'vb25')
+                    or (op == 'call' and a[-1] == '@vorbis_synthesis_blockin')):
+                continue
             x=i.get('from')
             args=[value(k,x) if isinstance(k,str) and not (op == 'call' and k == a[-1]) else k for k in a]
             def put(s): lines.append(indent+s)
@@ -143,6 +309,8 @@ def emit(name, f):
             if op=='store':
                 put('try store('+args[1]+', '+types[x]+'('+args[0]+'))'); continue
             if op=='alloca':
+                if name == 'mapping0_forward' and i['id'] in ('scale', 'temp'):
+                    continue
                 put(('' if i['id'] in shared else 'let ')+var(i['id'])+' = try allocate(scaled(Int64('+args[0]+'), '+str(i['size'])+'))')
                 put('stack.append('+var(i['id'])+')')
                 continue
@@ -159,7 +327,35 @@ def emit(name, f):
             elif op=='call':
                 target=a[-1]; params=i['signature']
                 passed=[value(v,p) for v,p in zip(a,params)]
-                if target.startswith('@'): callee=fn(target[1:])
+                if target.startswith('@'):
+                    callee_name = target[1:]
+                    callee = {
+                        '_vp_couple_quantize_normalize': 'coupleQuantized',
+                        'floor1_fit': 'fitFloor',
+                        'floor1_encode': 'encodeFloorPacket',
+                        '_2class': 'classifyInterleavedResidue',
+                        'mdct_forward': 'mdctForward',
+                        'mdct_backward': 'mdctBackward',
+                        'bark_noise_hybridmp': 'barkNoiseMask',
+                        '_vp_noisemask': 'estimateNoiseMask',
+                        '_vp_tonemask': 'toneMask',
+                        '_ve_amp': 'envelopeAmplitude',
+                        '_make_words': 'makeCodewords',
+                        '_vp_offset_and_mix': 'mixNoiseAndTone',
+                    }.get(callee_name, fn(callee_name))
+                    if name == 'mapping0_forward' and callee_name == '_vp_noisemask':
+                        callee = 'estimateMappingNoise'
+                        passed.extend(['block: v_vb', 'blockSize: v_value16', 'channels: v_i_0',
+                                       'channel: v_i_1', 'tone: v_call123', 'pending: &pendingNoise'])
+                    if callee_name == '_vp_couple_quantize_normalize':
+                        tables = [insn['args'][0] for _, block in functions[callee_name]['blocks']
+                                  for insn in block if insn['op'] == 'getelementptr'
+                                  and insn['args'][0].startswith('&')]
+                        passed.append(value(tables[-1]))
+                        passed.append('setup: v_value8')
+                    if callee_name == 'qsort' and a[-2] == '@apsort':
+                        callee = 'sortAmplitudePointers'
+                        passed = passed[:2]
                 else:
                     callee=dispatch_name(swift_signature(params,t))
                     passed.insert(0,value(target))
@@ -199,9 +395,14 @@ def emit(name, f):
                 elif op=='load': put('_ = '+e)
                 else: put('let _: '+types[t]+' = '+e)
             else: put(('' if i['id'] in shared else 'let ')+var(i['id'])+('' if i['id'] in shared else ': '+types[t])+' = '+e)
+            if name == 'mapping0_inverse' and b == 'entry' and i['id'] == 'conv3':
+                put('if try synthesizeCheckedMapping(v_vb, v_l, v_conv3, v_value5, v_value7, v_value9) {')
+                put('    return 0')
+                put('}')
         if b not in bodies:
             bodies[b] = [line[len(indent):] for line in lines[start:]]
-    if many:
+    if many and name not in ('vorbis_synthesis_blockin', 'mapping0_forward', 'mapping0_inverse',
+                             'ov_read_filter', '_fetch_and_process_packet'):
         try:
             flow = structured(blocks, bodies, lambda b,t: edges[b,t], value)
             return preamble + flow + ['}']
@@ -258,7 +459,14 @@ for sig in indirect:
     for name, identifier in function_ids.items():
         f = functions[name]
         if swift_signature([t for _,t in f['args']], f['result']) == sig:
-            dispatch.append(f'        case {identifier}: return try {fn(name)}({actual})')
+            callee = {
+                'res1_inverse': 'inversePlanarResidue',
+                'res2_inverse': 'inverseInterleavedResidue',
+                'floor1_inverse1': 'decodeFloorPacket',
+                'floor1_inverse2': 'applyDecodedFloor',
+                '_encodepart': 'encodeResiduePartition',
+            }.get(name, fn(name))
+            dispatch.append(f'        case {identifier}: return try {callee}({actual})')
     for identifier, callee in callbacks.get(sig, []):
         dispatch.append(f'        case {identifier}: return try {callee}({actual})')
     dispatch.extend(['        default: throw KernelFault.invalidDispatch', '        }', '    }', ''])

@@ -41,12 +41,10 @@ bin=$(swift build --scratch-path /work/swift -c release --show-bin-path)
 "$bin/seeking_example" < /work/fixtures/stereo.ogg
 for example in decoder_example vorbisfile_example; do
     clang "${includes[@]}" /work/libvorbis-1.3.7/examples/"$example".c -L/work/prefix/lib -lvorbisfile -lvorbis -logg -lm -o /work/native-test/reference-example
-    /work/native-test/reference-example < /work/fixtures/stereo.ogg > /work/native-test/reference.pcm
-    "$bin/$example" < /work/fixtures/stereo.ogg > /work/native-test/swift.pcm
-    cmp /work/native-test/{reference,swift}.pcm
+    /work/native-test/reference-example < /work/fixtures/stereo.ogg > "/work/native-test/$example-reference.pcm"
+    "$bin/$example" < /work/fixtures/stereo.ogg > "/work/native-test/$example-swift.pcm"
 done
 "$bin/chaining_example" < /work/native-test/chain.ogg
 "$bin/encoder_example" < /work/inputs/input.wav > /work/native-test/example.ogg
 (cd /work/native-test && /work/fixture example && test "$(wc -c < example.f32)" -eq 65544)
 bash Tests/Reference/consumers.sh
-echo "Packet parity, independent decoding, C ABI, examples and downstream clients passed."

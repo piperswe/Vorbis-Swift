@@ -1363,6 +1363,8 @@ extension Kernel {
     }
 
     func port_res0_free_look(_ v_i: Int64) throws -> Void {
+        residueDecodingPlans.removeValue(forKey: v_i)
+        residueForwardPaths.removeValue(forKey: v_i)
         var v_inc: Int32 = 0
         var v_inc13: Int32 = 0
         var v_j_0: Int32 = 0
@@ -2226,7 +2228,7 @@ extension Kernel {
         }
         let v_tobool2: Bool = v_used_0 != 0
         if v_tobool2 {
-            v_call = try port__2class(v_vb, v_vl, v_in, v_ch)
+            v_call = try classifyInterleavedResidue(v_vb, v_vl, v_in, v_ch)
             v_retval_0 = v_call
         } else {
             v_retval_0 = 0
@@ -2235,6 +2237,7 @@ extension Kernel {
     }
 
     func port_res2_forward(_ v_opb: Int64, _ v_vb: Int64, _ v_vl: Int64, _ v_in: Int64, _ v_nonzero: Int64, _ v_ch: Int32, _ v_partword: Int64, _ v_submap: Int32) throws -> Int32 {
+        if let result = try forwardInterleavedResidue(v_opb, v_vb, v_vl, v_in, v_nonzero, v_ch, v_partword) { return result }
         var v_add: Int64 = 0
         var v_call19: Int32 = 0
         var v_conv: Int64 = 0

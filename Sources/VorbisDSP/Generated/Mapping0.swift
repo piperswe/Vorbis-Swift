@@ -2,9 +2,10 @@
 // Reference unit: lib/mapping0.c
 extension Kernel {
     func port_mapping0_forward(_ v_vb: Int64) throws -> Int32 {
+        var pendingNoise: (source: Int64, mask: [Float])?
+        var silentStereoSpectrum = false
         var v_add_ptr139: Int64 = 0
         var v_add_ptr22: Int64 = 0
-        var v_add97: Int32 = 0
         var v_call: Int64 = 0
         var v_call10: Int64 = 0
         var v_call119: Int64 = 0
@@ -17,15 +18,11 @@ extension Kernel {
         var v_ch_in_bundle_3: Int32 = 0
         var v_cond274: Int32 = 0
         var v_conv19: Int32 = 0
-        var v_conv43: Float = 0
         var v_global_ampmax_0: Float = 0
-        var v_global_ampmax_1: Float = 0
         var v_i_0: Int32 = 0
         var v_i_1: Int32 = 0
         var v_i_2: Int32 = 0
         var v_i_3: Int32 = 0
-        var v_inc: Int32 = 0
-        var v_inc160: Int32 = 0
         var v_inc232: Int32 = 0
         var v_inc259: Int32 = 0
         var v_inc263: Int32 = 0
@@ -36,21 +33,16 @@ extension Kernel {
         var v_inc384: Int32 = 0
         var v_inc396: Int32 = 0
         var v_inc399: Int32 = 0
-        var v_j_0: Int32 = 0
-        var v_j_1: Int32 = 0
         var v_j_2: Int32 = 0
         var v_j_3: Int32 = 0
         var v_k_0: Int32 = 0
         var v_k_1: Int32 = 0
         var v_k_2: Int32 = 0
         var v_retval_0: Int32 = 0
-        var v_scale: Int64 = 0
-        var v_temp: Int64 = 0
         var v_value12: Int64 = 0
         var v_value14: Int64 = 0
         var v_value16: Int32 = 0
         var v_value21: Int64 = 0
-        var v_value225: Float = 0
         var v_value250: Int32 = 0
         var v_value253: Int64 = 0
         var v_value258: Int64 = 0
@@ -63,17 +55,12 @@ extension Kernel {
         var v_value563: Int32 = 0
         var v_value6: Int64 = 0
         var v_value8: Int64 = 0
-        var v_value88: Int64 = 0
         var stack: [Int64] = []
         defer { for allocation in stack { release(allocation) } }
         var block = 0
         while true {
             switch block {
             case 0: // entry
-                v_scale = try allocate(scaled(Int64(1), 4))
-                stack.append(v_scale)
-                v_temp = try allocate(scaled(Int64(1), 4))
-                stack.append(v_temp)
                 let v_vd1: Int64 = try displaced(v_vb, 104)
                 let v_value4: Int64 = try load(v_vd1, Int64.self)
                 let v_vi2: Int64 = try displaced(v_value4, 8)
@@ -145,6 +132,15 @@ extension Kernel {
             case 1: // for.cond
                 let v_channels23: Int64 = try displaced(v_value6, 4)
                 let v_value76: Int32 = try load(v_channels23, Int32.self)
+                if v_i_0 == 0, v_value76 == 2,
+                   let peaks = try analyzeStereoChannels(v_vb, v_value12, v_value8, v_value16, v_call10, v_call, v_value44) {
+                    if peaks.left > v_global_ampmax_0 { v_global_ampmax_0 = peaks.left }
+                    if peaks.right > v_global_ampmax_0 { v_global_ampmax_0 = peaks.right }
+                    silentStereoSpectrum = peaks.silent
+                    v_i_0 = 2
+                    block = 12
+                    continue
+                }
                 let v_cmp: Bool = v_i_0 < v_value76
                 if v_cmp {
                     block = 2
@@ -153,179 +149,9 @@ extension Kernel {
                 block = 12
                 continue
             case 2: // for.body
-                let v_conv25: Float = Float(v_value16)
-                let v_div: Float = Float(bitPattern: 1082130432) / v_conv25
-                try store(v_scale, Float(v_div))
-                let v_pcm26: Int64 = try displaced(v_vb, 0)
-                let v_value85: Int64 = try load(v_pcm26, Int64.self)
-                let v_idxprom27: Int64 = Int64(truncatingIfNeeded: v_i_0)
-                let v_arrayidx28: Int64 = try displaced(v_value85, addOffset(0, scaled(Int64(v_idxprom27), 8)))
-                v_value88 = try load(v_arrayidx28, Int64.self)
-                let v_div29: Int32 = try signedDivision(v_value16, 2, remainder: false)
-                let v_conv30: Int64 = Int64(truncatingIfNeeded: v_div29)
-                let v_mul31: Int64 = v_conv30 &* 4
-                let v_call32: Int64 = try port__vorbis_block_alloc(v_vb, v_mul31)
-                let v_idxprom33: Int64 = Int64(truncatingIfNeeded: v_i_0)
-                let v_arrayidx34: Int64 = try displaced(v_call10, addOffset(0, scaled(Int64(v_idxprom33), 8)))
-                try store(v_arrayidx34, Int64(v_call32))
-                let v_div35: Int32 = try signedDivision(v_value16, 2, remainder: false)
-                let v_conv36: Int64 = Int64(truncatingIfNeeded: v_div35)
-                let v_mul37: Int64 = v_conv36 &* 4
-                let v_call38: Int64 = try port__vorbis_block_alloc(v_vb, v_mul37)
-                let v_idxprom39: Int64 = Int64(truncatingIfNeeded: v_i_0)
-                let v_arrayidx40: Int64 = try displaced(v_call, addOffset(0, scaled(Int64(v_idxprom39), 8)))
-                try store(v_arrayidx40, Int64(v_call38))
-                let v_call41: Float = try port_todB_19(v_scale)
-                let v_conv42: Double = Double(v_call41)
-                let v_add: Double = v_conv42 + Double(bitPattern: 4599886587403677204)
-                v_conv43 = Float(v_add)
-                let v_window: Int64 = try displaced(v_value12, 8)
-                let v_arraydecay: Int64 = try displaced(v_window, 0)
-                let v_blocksizes: Int64 = try displaced(v_value8, 0)
-                let v_arraydecay44: Int64 = try displaced(v_blocksizes, 0)
-                let v_lW: Int64 = try displaced(v_vb, 48)
-                let v_value113: Int64 = try load(v_lW, Int64.self)
-                let v_conv45: Int32 = Int32(truncatingIfNeeded: v_value113)
-                let v_W46: Int64 = try displaced(v_vb, 56)
-                let v_value116: Int64 = try load(v_W46, Int64.self)
-                let v_conv47: Int32 = Int32(truncatingIfNeeded: v_value116)
-                let v_nW: Int64 = try displaced(v_vb, 64)
-                let v_value119: Int64 = try load(v_nW, Int64.self)
-                let v_conv48: Int32 = Int32(truncatingIfNeeded: v_value119)
-                try port__vorbis_apply_window(v_value88, v_arraydecay, v_arraydecay44, v_conv45, v_conv47, v_conv48)
-                let v_transform: Int64 = try displaced(v_value12, 16)
-                let v_W49: Int64 = try displaced(v_vb, 56)
-                let v_value125: Int64 = try load(v_W49, Int64.self)
-                let v_arrayidx50: Int64 = try displaced(v_transform, addOffset(0, scaled(Int64(v_value125), 8)))
-                let v_value127: Int64 = try load(v_arrayidx50, Int64.self)
-                let v_arrayidx51: Int64 = try displaced(v_value127, 0)
-                let v_value129: Int64 = try load(v_arrayidx51, Int64.self)
-                let v_idxprom52: Int64 = Int64(truncatingIfNeeded: v_i_0)
-                let v_arrayidx53: Int64 = try displaced(v_call, addOffset(0, scaled(Int64(v_idxprom52), 8)))
-                let v_value132: Int64 = try load(v_arrayidx53, Int64.self)
-                try port_mdct_forward(v_value129, v_value88, v_value132)
-                let v_fft_look: Int64 = try displaced(v_value12, 32)
-                let v_W54: Int64 = try displaced(v_vb, 56)
-                let v_value137: Int64 = try load(v_W54, Int64.self)
-                let v_arrayidx55: Int64 = try displaced(v_fft_look, addOffset(0, scaled(Int64(v_value137), 24)))
-                try port_drft_forward(v_arrayidx55, v_value88)
-                let v_call56: Float = try port_todB_19(v_value88)
-                let v_add57: Float = v_conv43 + v_call56
-                let v_conv58: Double = Double(v_add57)
-                let v_add59: Double = v_conv58 + Double(bitPattern: 4599886587403677204)
-                let v_conv60: Float = Float(v_add59)
-                let v_arrayidx61: Int64 = try displaced(v_value88, 0)
-                try store(v_arrayidx61, Float(v_conv60))
-                let v_arrayidx62: Int64 = try displaced(v_value88, 0)
-                let v_value149: Float = try load(v_arrayidx62, Float.self)
-                let v_idxprom63: Int64 = Int64(truncatingIfNeeded: v_i_0)
-                let v_arrayidx64: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom63), 4)))
-                try store(v_arrayidx64, Float(v_value149))
-                v_j_0 = 1
-                block = 3
-                continue
-            case 3: // for.cond65
-                let v_sub: Int32 = v_value16 &- 1
-                let v_cmp66: Bool = v_j_0 < v_sub
-                if v_cmp66 {
-                    block = 4
-                    continue
-                }
-                block = 7
-                continue
-            case 4: // for.body68
-                let v_idxprom69: Int64 = Int64(truncatingIfNeeded: v_j_0)
-                let v_arrayidx70: Int64 = try displaced(v_value88, addOffset(0, scaled(Int64(v_idxprom69), 4)))
-                let v_value165: Float = try load(v_arrayidx70, Float.self)
-                let v_idxprom71: Int64 = Int64(truncatingIfNeeded: v_j_0)
-                let v_arrayidx72: Int64 = try displaced(v_value88, addOffset(0, scaled(Int64(v_idxprom71), 4)))
-                let v_value168: Float = try load(v_arrayidx72, Float.self)
-                let v_mul73: Float = v_value165 * v_value168
-                let v_add74: Int32 = v_j_0 &+ 1
-                let v_idxprom75: Int64 = Int64(truncatingIfNeeded: v_add74)
-                let v_arrayidx76: Int64 = try displaced(v_value88, addOffset(0, scaled(Int64(v_idxprom75), 4)))
-                let v_value173: Float = try load(v_arrayidx76, Float.self)
-                let v_add77: Int32 = v_j_0 &+ 1
-                let v_idxprom78: Int64 = Int64(truncatingIfNeeded: v_add77)
-                let v_arrayidx79: Int64 = try displaced(v_value88, addOffset(0, scaled(Int64(v_idxprom78), 4)))
-                let v_value177: Float = try load(v_arrayidx79, Float.self)
-                let v_mul80: Float = v_value173 * v_value177
-                let v_add81: Float = v_mul73 + v_mul80
-                try store(v_temp, Float(v_add81))
-                let v_call82: Float = try port_todB_19(v_temp)
-                let v_mul83: Float = Float(bitPattern: 1056964608) * v_call82
-                let v_add84: Float = v_conv43 + v_mul83
-                let v_conv85: Double = Double(v_add84)
-                let v_add86: Double = v_conv85 + Double(bitPattern: 4599886587403677204)
-                let v_conv87: Float = Float(v_add86)
-                let v_add88: Int32 = v_j_0 &+ 1
-                let v_shr: Int32 = v_add88 >> 1
-                let v_idxprom89: Int64 = Int64(truncatingIfNeeded: v_shr)
-                let v_arrayidx90: Int64 = try displaced(v_value88, addOffset(0, scaled(Int64(v_idxprom89), 4)))
-                try store(v_arrayidx90, Float(v_conv87))
-                try store(v_temp, Float(v_conv87))
-                let v_value193: Float = try load(v_temp, Float.self)
-                let v_idxprom91: Int64 = Int64(truncatingIfNeeded: v_i_0)
-                let v_arrayidx92: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom91), 4)))
-                let v_value196: Float = try load(v_arrayidx92, Float.self)
-                let v_cmp93: Bool = v_value193 > v_value196
-                if v_cmp93 {
-                    block = 5
-                    continue
-                }
-                block = 6
-                continue
-            case 5: // if.then
-                let v_value200: Float = try load(v_temp, Float.self)
-                let v_idxprom95: Int64 = Int64(truncatingIfNeeded: v_i_0)
-                let v_arrayidx96: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom95), 4)))
-                try store(v_arrayidx96, Float(v_value200))
-                block = 6
-                continue
-            case 6: // for.inc
-                v_add97 = v_j_0 &+ 2
-                v_j_0 = v_add97
-                block = 3
-                continue
-            case 7: // for.end
-                let v_idxprom98: Int64 = Int64(truncatingIfNeeded: v_i_0)
-                let v_arrayidx99: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom98), 4)))
-                let v_value208: Float = try load(v_arrayidx99, Float.self)
-                let v_cmp100: Bool = v_value208 > Float(bitPattern: 0)
-                if v_cmp100 {
-                    block = 8
-                    continue
-                }
-                block = 9
-                continue
-            case 8: // if.then102
-                let v_idxprom103: Int64 = Int64(truncatingIfNeeded: v_i_0)
-                let v_arrayidx104: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom103), 4)))
-                try store(v_arrayidx104, Float(Float(bitPattern: 0)))
-                block = 9
-                continue
-            case 9: // if.end105
-                let v_idxprom106: Int64 = Int64(truncatingIfNeeded: v_i_0)
-                let v_arrayidx107: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom106), 4)))
-                let v_value219: Float = try load(v_arrayidx107, Float.self)
-                let v_cmp108: Bool = v_value219 > v_global_ampmax_0
-                if v_cmp108 {
-                    block = 10
-                    continue
-                }
-                v_global_ampmax_1 = v_global_ampmax_0
-                block = 11
-                continue
-            case 10: // if.then110
-                let v_idxprom111: Int64 = Int64(truncatingIfNeeded: v_i_0)
-                let v_arrayidx112: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom111), 4)))
-                v_value225 = try load(v_arrayidx112, Float.self)
-                v_global_ampmax_1 = v_value225
-                block = 11
-                continue
-            case 11: // for.inc114
-                v_inc = v_i_0 &+ 1
-                (v_global_ampmax_0, v_i_0) = (v_global_ampmax_1, v_inc)
+                let peak = try analyzeChannel(v_vb, v_value12, v_value8, v_value16, v_i_0, v_call10, v_call, v_value44)
+                if peak > v_global_ampmax_0 { v_global_ampmax_0 = peak }
+                v_i_0 &+= 1
                 block = 1
                 continue
             case 12: // for.end115
@@ -376,39 +202,20 @@ extension Kernel {
                 let v_arrayidx145: Int64 = try displaced(v_call14, addOffset(0, scaled(Int64(v_idxprom144), 8)))
                 let v_value270: Int64 = try load(v_arrayidx145, Int64.self)
                 try port_llvm_memset_p0_i64(v_value270, 0, 120, false)
-                v_j_1 = 0
-                block = 15
-                continue
-            case 15: // for.cond146
-                let v_div147: Int32 = try signedDivision(v_value16, 2, remainder: false)
-                let v_cmp148: Bool = v_j_1 < v_div147
-                if v_cmp148 {
-                    block = 16
-                    continue
-                }
                 block = 17
                 continue
-            case 16: // for.body150
-                let v_idx_ext151: Int64 = Int64(truncatingIfNeeded: v_j_1)
-                let v_add_ptr152: Int64 = try displaced(v_value253, addOffset(0, scaled(Int64(v_idx_ext151), 4)))
-                let v_call153: Float = try port_todB_19(v_add_ptr152)
-                let v_conv154: Double = Double(v_call153)
-                let v_add155: Double = v_conv154 + Double(bitPattern: 4599886587403677204)
-                let v_conv156: Float = Float(v_add155)
-                let v_idxprom157: Int64 = Int64(truncatingIfNeeded: v_j_1)
-                let v_arrayidx158: Int64 = try displaced(v_add_ptr139, addOffset(0, scaled(Int64(v_idxprom157), 4)))
-                try store(v_arrayidx158, Float(v_conv156))
-                v_inc160 = v_j_1 &+ 1
-                v_j_1 = v_inc160
-                block = 15
-                continue
             case 17: // for.end161
-                try port__vp_noisemask(v_add_ptr22, v_add_ptr139, v_call119)
+                if silentStereoSpectrum,
+                   try silentStereoFloorIsAbsent(v_value8, backend: v_value12, mapping: v_value53, submap: v_value250) {
+                    block = 25
+                    continue
+                }
+                try estimateMappingNoise(v_add_ptr22, v_add_ptr139, v_call119, block: v_vb, blockSize: v_value16, channels: v_i_0, channel: v_i_1, tone: v_call123, pending: &pendingNoise)
                 let v_idxprom162: Int64 = Int64(truncatingIfNeeded: v_i_1)
                 let v_arrayidx163: Int64 = try displaced(v_value44, addOffset(0, scaled(Int64(v_idxprom162), 4)))
                 let v_value296: Float = try load(v_arrayidx163, Float.self)
-                try port__vp_tonemask(v_add_ptr22, v_value258, v_call123, v_global_ampmax_0, v_value296)
-                try port__vp_offset_and_mix(v_add_ptr22, v_call119, v_call123, 1, v_value258, v_value253, v_add_ptr139)
+                try toneMask(v_add_ptr22, v_value258, v_call123, v_global_ampmax_0, v_value296)
+                try mixNoiseAndTone(v_add_ptr22, v_call119, v_call123, 1, v_value258, v_value253, v_add_ptr139)
                 let v_floor_type: Int64 = try displaced(v_value8, 1320)
                 let v_floorsubmap: Int64 = try displaced(v_value53, 1028)
                 let v_idxprom164: Int64 = Int64(truncatingIfNeeded: v_value250)
@@ -435,7 +242,7 @@ extension Kernel {
                 let v_idxprom175: Int64 = Int64(truncatingIfNeeded: v_value318)
                 let v_arrayidx176: Int64 = try displaced(v_value314, addOffset(0, scaled(Int64(v_idxprom175), 8)))
                 let v_value321: Int64 = try load(v_arrayidx176, Int64.self)
-                let v_call177: Int64 = try port_floor1_fit(v_vb, v_value321, v_add_ptr139, v_value258)
+                let v_call177: Int64 = try fitFloor(v_vb, v_value321, v_add_ptr139, v_value258)
                 let v_idxprom178: Int64 = Int64(truncatingIfNeeded: v_i_1)
                 let v_arrayidx179: Int64 = try displaced(v_call14, addOffset(0, scaled(Int64(v_idxprom178), 8)))
                 let v_value326: Int64 = try load(v_arrayidx179, Int64.self)
@@ -463,7 +270,7 @@ extension Kernel {
                 block = 25
                 continue
             case 20: // if.then187
-                try port__vp_offset_and_mix(v_add_ptr22, v_call119, v_call123, 2, v_value258, v_value253, v_add_ptr139)
+                try mixNoiseAndTone(v_add_ptr22, v_call119, v_call123, 2, v_value258, v_value253, v_add_ptr139)
                 let v_flr188: Int64 = try displaced(v_value12, 88)
                 let v_value344: Int64 = try load(v_flr188, Int64.self)
                 let v_floorsubmap189: Int64 = try displaced(v_value53, 1028)
@@ -473,13 +280,13 @@ extension Kernel {
                 let v_idxprom192: Int64 = Int64(truncatingIfNeeded: v_value348)
                 let v_arrayidx193: Int64 = try displaced(v_value344, addOffset(0, scaled(Int64(v_idxprom192), 8)))
                 let v_value351: Int64 = try load(v_arrayidx193, Int64.self)
-                let v_call194: Int64 = try port_floor1_fit(v_vb, v_value351, v_add_ptr139, v_value258)
+                let v_call194: Int64 = try fitFloor(v_vb, v_value351, v_add_ptr139, v_value258)
                 let v_idxprom195: Int64 = Int64(truncatingIfNeeded: v_i_1)
                 let v_arrayidx196: Int64 = try displaced(v_call14, addOffset(0, scaled(Int64(v_idxprom195), 8)))
                 let v_value355: Int64 = try load(v_arrayidx196, Int64.self)
                 let v_arrayidx197: Int64 = try displaced(v_value355, 112)
                 try store(v_arrayidx197, Int64(v_call194))
-                try port__vp_offset_and_mix(v_add_ptr22, v_call119, v_call123, 0, v_value258, v_value253, v_add_ptr139)
+                try mixNoiseAndTone(v_add_ptr22, v_call119, v_call123, 0, v_value258, v_value253, v_add_ptr139)
                 let v_flr198: Int64 = try displaced(v_value12, 88)
                 let v_value360: Int64 = try load(v_flr198, Int64.self)
                 let v_floorsubmap199: Int64 = try displaced(v_value53, 1028)
@@ -489,7 +296,7 @@ extension Kernel {
                 let v_idxprom202: Int64 = Int64(truncatingIfNeeded: v_value364)
                 let v_arrayidx203: Int64 = try displaced(v_value360, addOffset(0, scaled(Int64(v_idxprom202), 8)))
                 let v_value367: Int64 = try load(v_arrayidx203, Int64.self)
-                let v_call204: Int64 = try port_floor1_fit(v_vb, v_value367, v_add_ptr139, v_value258)
+                let v_call204: Int64 = try fitFloor(v_vb, v_value367, v_add_ptr139, v_value258)
                 let v_idxprom205: Int64 = Int64(truncatingIfNeeded: v_i_1)
                 let v_arrayidx206: Int64 = try displaced(v_call14, addOffset(0, scaled(Int64(v_idxprom205), 8)))
                 let v_value371: Int64 = try load(v_arrayidx206, Int64.self)
@@ -687,7 +494,7 @@ extension Kernel {
                 let v_idxprom310: Int64 = Int64(truncatingIfNeeded: v_k_2)
                 let v_arrayidx311: Int64 = try displaced(v_value527, addOffset(0, scaled(Int64(v_idxprom310), 8)))
                 let v_value530: Int64 = try load(v_arrayidx311, Int64.self)
-                let v_call312: Int32 = try port_floor1_encode(v_value479, v_vb, v_value524, v_value530, v_value515)
+                let v_call312: Int32 = try encodeFloorPacket(v_value479, v_vb, v_value524, v_value530, v_value515)
                 let v_idxprom313: Int64 = Int64(truncatingIfNeeded: v_i_2)
                 let v_arrayidx314: Int64 = try displaced(v_value21, addOffset(0, scaled(Int64(v_idxprom313), 4)))
                 try store(v_arrayidx314, Int32(v_call312))
@@ -707,7 +514,7 @@ extension Kernel {
                 let v_value545: Int32 = try load(v_arrayidx322, Int32.self)
                 let v_channels323: Int64 = try displaced(v_value6, 4)
                 let v_value547: Int32 = try load(v_channels323, Int32.self)
-                try port__vp_couple_quantize_normalize(v_k_2, v_psy_g_param, v_add_ptr22, v_value53, v_call, v_call10, v_value21, v_value545, v_value547)
+                try coupleQuantized(v_k_2, v_psy_g_param, v_add_ptr22, v_value53, v_call, v_call10, v_value21, v_value545, v_value547, (tableBase + 1632), setup: v_value8)
                 v_i_3 = 0
                 block = 34
                 continue
@@ -909,7 +716,6 @@ extension Kernel {
         var v_inc96: Int32 = 0
         var v_j_0: Int32 = 0
         var v_j_1: Int32 = 0
-        var v_sub: Int32 = 0
         var v_value23: Int64 = 0
         var v_value248: Int64 = 0
         var v_value257: Int64 = 0
@@ -944,6 +750,9 @@ extension Kernel {
                 let v_pcmend: Int64 = try displaced(v_vb, 72)
                 try store(v_pcmend, Int32(v_conv))
                 v_conv3 = Int64(truncatingIfNeeded: v_conv)
+                if try synthesizeCheckedMapping(v_vb, v_l, v_conv3, v_value5, v_value7, v_value9) {
+                    return 0
+                }
                 let v_channels: Int64 = try displaced(v_value5, 4)
                 let v_value20: Int32 = try load(v_channels, Int32.self)
                 let v_conv4: Int64 = Int64(truncatingIfNeeded: v_value20)
@@ -1215,11 +1024,9 @@ extension Kernel {
                 block = 11
                 continue
             case 20: // for.end117
-                let v_coupling_steps118: Int64 = try displaced(v_l, 1156)
-                let v_value229: Int32 = try load(v_coupling_steps118, Int32.self)
-                v_sub = v_value229 &- 1
-                v_i_3 = v_sub
-                block = 21
+                try undoCoupling(v_vb, v_l, v_conv3, v_value5)
+                v_i_4 = 0
+                block = 33
                 continue
             case 21: // for.cond119
                 let v_cmp120: Bool = v_i_3 >= 0
@@ -1416,7 +1223,7 @@ extension Kernel {
                 let v_value381: Int64 = try load(v_arrayidx227, Int64.self)
                 let v_arrayidx228: Int64 = try displaced(v_value381, 0)
                 let v_value383: Int64 = try load(v_arrayidx228, Int64.self)
-                try port_mdct_backward(v_value383, v_value376, v_value376)
+                try mdctBackward(v_value383, v_value376, v_value376)
                 v_inc230 = v_i_5 &+ 1
                 v_i_5 = v_inc230
                 block = 35

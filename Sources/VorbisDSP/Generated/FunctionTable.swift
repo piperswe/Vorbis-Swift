@@ -107,7 +107,7 @@ extension Kernel {
         case -107: return try port_floor0_inverse1(a0, a1)
         case -109: return try port_floor0_look(a0, a1)
         case -110: return try port_floor0_unpack(a0, a1)
-        case -113: return try port_floor1_inverse1(a0, a1)
+        case -113: return try decodeFloorPacket(a0, a1)
         case -115: return try port_floor1_look(a0, a1)
         case -117: return try port_floor1_unpack(a0, a1)
         case -125: return try port_mapping0_unpack(a0, a1)
@@ -135,7 +135,7 @@ extension Kernel {
 
     func dispatch_Int64_Int64_Int32_Int64_Int32(_ function: Int64, _ a0: Int64, _ a1: Int64, _ a2: Int32, _ a3: Int64) throws -> Int32 {
         switch function {
-        case -100: return try port__encodepart(a0, a1, a2, a3)
+        case -100: return try encodeResiduePartition(a0, a1, a2, a3)
         default: throw KernelFault.invalidDispatch
         }
     }
@@ -158,7 +158,7 @@ extension Kernel {
     func dispatch_Int64_Int64_Int64_Int64_Int32(_ function: Int64, _ a0: Int64, _ a1: Int64, _ a2: Int64, _ a3: Int64) throws -> Int32 {
         switch function {
         case -108: return try port_floor0_inverse2(a0, a1, a2, a3)
-        case -114: return try port_floor1_inverse2(a0, a1, a2, a3)
+        case -114: return try applyDecodedFloor(a0, a1, a2, a3)
         default: throw KernelFault.invalidDispatch
         }
     }
@@ -181,8 +181,8 @@ extension Kernel {
     func dispatch_Int64_Int64_Int64_Int64_Int32_Int32(_ function: Int64, _ a0: Int64, _ a1: Int64, _ a2: Int64, _ a3: Int64, _ a4: Int32) throws -> Int32 {
         switch function {
         case -133: return try port_res0_inverse(a0, a1, a2, a3, a4)
-        case -139: return try port_res1_inverse(a0, a1, a2, a3, a4)
-        case -142: return try port_res2_inverse(a0, a1, a2, a3, a4)
+        case -139: return try inversePlanarResidue(a0, a1, a2, a3, a4)
+        case -142: return try inverseInterleavedResidue(a0, a1, a2, a3, a4)
         default: throw KernelFault.invalidDispatch
         }
     }

@@ -1713,6 +1713,8 @@ extension Kernel {
     }
 
     func port_floor1_free_look(_ v_i: Int64) throws -> Void {
+        floorEncoders.removeValue(forKey: v_i)
+        floorDecoders.removeValue(forKey: v_i)
         let v_tobool: Bool = v_i != 0
         if v_tobool {
             try port_llvm_memset_p0_i64(v_i, 0, 1328, false)
@@ -3322,69 +3324,7 @@ extension Kernel {
     }
 
     func port_render_line(_ v_n: Int32, _ v_x0: Int32, _ v_x1: Int32, _ v_y0: Int32, _ v_y1: Int32, _ v_d: Int64) throws -> Void {
-        var v_cond: Int32 = 0
-        var v_div: Int32 = 0
-        var v_err_0: Int32 = 0
-        var v_err_1: Int32 = 0
-        var v_inc: Int32 = 0
-        var v_n_addr_0: Int32 = 0
-        var v_sub1: Int32 = 0
-        var v_sub3: Int32 = 0
-        var v_x_0: Int32 = 0
-        var v_y_0: Int32 = 0
-        var v_y_1: Int32 = 0
-        let v_sub: Int32 = v_y1 &- v_y0
-        v_sub1 = v_x1 &- v_x0
-        let v_value8: Int32 = try port_llvm_abs_i32(v_sub, true)
-        v_div = try signedDivision(v_sub, v_sub1, remainder: false)
-        let v_cmp: Bool = v_sub < 0
-        let v_sub2: Int32 = v_div &- 1
-        let v_add: Int32 = v_div &+ 1
-        v_cond = v_cmp ? v_sub2 : v_add
-        let v_mul: Int32 = v_div &* v_sub1
-        let v_value16: Int32 = try port_llvm_abs_i32(v_mul, true)
-        v_sub3 = v_value8 &- v_value16
-        let v_cmp4: Bool = v_n > v_x1
-        v_n_addr_0 = v_cmp4 ? v_x1 : v_n
-        let v_cmp5: Bool = v_x0 < v_n_addr_0
-        if v_cmp5 {
-            let v_idxprom: Int64 = Int64(truncatingIfNeeded: v_y0)
-            let v_arrayidx: Int64 = try displaced((tableBase + 0), addOffset(0, scaled(Int64(v_idxprom), 4)))
-            let v_value27: Float = try load(v_arrayidx, Float.self)
-            let v_idxprom7: Int64 = Int64(truncatingIfNeeded: v_x0)
-            let v_arrayidx8: Int64 = try displaced(v_d, addOffset(0, scaled(Int64(v_idxprom7), 4)))
-            let v_value30: Float = try load(v_arrayidx8, Float.self)
-            let v_mul9: Float = v_value30 * v_value27
-            try store(v_arrayidx8, Float(v_mul9))
-        } else {
-        }
-        (v_x_0, v_y_0, v_err_0) = (v_x0, v_y0, 0)
-        loop3: while true {
-            v_inc = v_x_0 &+ 1
-            let v_cmp11: Bool = v_inc < v_n_addr_0
-            if v_cmp11 {
-                let v_add12: Int32 = v_err_0 &+ v_sub3
-                let v_cmp13: Bool = v_add12 >= v_sub1
-                let v_sub15: Int32 = v_add12 &- v_sub1
-                let v_add16: Int32 = v_y_0 &+ v_cond
-                let v_add17: Int32 = v_y_0 &+ v_div
-                v_y_1 = v_cmp13 ? v_add16 : v_add17
-                v_err_1 = v_cmp13 ? v_sub15 : v_add12
-                let v_idxprom19: Int64 = Int64(truncatingIfNeeded: v_y_1)
-                let v_arrayidx20: Int64 = try displaced((tableBase + 0), addOffset(0, scaled(Int64(v_idxprom19), 4)))
-                let v_value53: Float = try load(v_arrayidx20, Float.self)
-                let v_idxprom21: Int64 = Int64(truncatingIfNeeded: v_inc)
-                let v_arrayidx22: Int64 = try displaced(v_d, addOffset(0, scaled(Int64(v_idxprom21), 4)))
-                let v_value56: Float = try load(v_arrayidx22, Float.self)
-                let v_mul23: Float = v_value56 * v_value53
-                try store(v_arrayidx22, Float(v_mul23))
-                (v_x_0, v_y_0, v_err_0) = (v_inc, v_y_1, v_err_1)
-                continue loop3
-            } else {
-                break loop3
-            }
-        }
-        return
+        try renderFloorLine(v_n, v_x0, v_x1, v_y0, v_y1, v_d, (tableBase + 0))
     }
 
     func port_render_line0(_ v_n: Int32, _ v_x0: Int32, _ v_x1: Int32, _ v_y0: Int32, _ v_y1: Int32, _ v_d: Int64) throws -> Void {

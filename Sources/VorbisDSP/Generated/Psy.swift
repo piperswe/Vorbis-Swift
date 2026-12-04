@@ -1044,7 +1044,7 @@ extension Kernel {
         stack.append(v_value7)
         let v_bark: Int64 = try displaced(v_p, 48)
         let v_value9: Int64 = try load(v_bark, Int64.self)
-        try port_bark_noise_hybridmp(v_value4, v_value9, v_logmdct, v_logmask, Float(bitPattern: 1124859904), -1)
+        try barkNoiseMask(v_value4, v_value9, v_logmdct, v_logmask, Float(bitPattern: 1124859904), -1)
         v_i_0 = 0
         loop1: while true {
             let v_cmp: Bool = v_i_0 < v_value4
@@ -1072,7 +1072,7 @@ extension Kernel {
         let v_value35: Int64 = try load(v_vi, Int64.self)
         let v_noisewindowfixed: Int64 = try displaced(v_value35, 128)
         let v_value37: Int32 = try load(v_noisewindowfixed, Int32.self)
-        try port_bark_noise_hybridmp(v_value4, v_value33, v_value7, v_logmask, Float(bitPattern: 0), v_value37)
+        try barkNoiseMask(v_value4, v_value33, v_value7, v_logmask, Float(bitPattern: 0), v_value37)
         v_i_1 = 0
         loop4: while true {
             let v_cmp9: Bool = v_i_1 < v_value4
@@ -1249,6 +1249,8 @@ extension Kernel {
     }
 
     func port__vp_psy_clear(_ v_p: Int64) throws -> Void {
+        noiseMaskPlans.removeValue(forKey: v_p)
+        toneMaskPlans.removeValue(forKey: v_p)
         var v_i_0: Int32 = 0
         var v_i_1: Int32 = 0
         var v_inc: Int32 = 0
@@ -3300,7 +3302,7 @@ extension Kernel {
                 continue
             case 22: // if.then91
                 let v_conv92: Int64 = Int64(truncatingIfNeeded: v_count_0)
-                try port_qsort(v_value14, v_conv92, 8, -102)
+                try sortAmplitudePointers(v_value14, v_conv92)
                 (v_j_2, v_acc_addr_3) = (0, v_acc_addr_0)
                 block = 23
                 continue

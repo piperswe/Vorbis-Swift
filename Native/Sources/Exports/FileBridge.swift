@@ -106,7 +106,7 @@ extension NativeBridge {
         return try kernel.port_ov_clear(entry.address)
     }
 
-    func projectFile(_ entry: NativeRecord) throws {
+    func projectFile(_ entry: NativeRecord, reuseMetadata: Bool = false) throws {
         guard let host = nativePointer(entry.host, OggVorbis_File.self) else { return }
         let file = entry.address
         host.pointee.seekable = try kernel.load(file + 8, Int32.self)
@@ -122,14 +122,20 @@ extension NativeBridge {
         let links = max(0, Int(host.pointee.links))
         let info = try kernel.load(file + 104, Int64.self)
         let comments = try kernel.load(file + 112, Int64.self)
-        if info != entry.fileInfoBase || comments != entry.fileCommentBase {
+        let headerState = try NativeFileHeaderState(links: kernel.load(file + 64, Int32.self),
+                                                    ready: kernel.load(file + 128, Int32.self),
+                                                    currentLink: kernel.load(file + 144, Int32.self))
+        let basesChanged = info != entry.fileInfoBase || comments != entry.fileCommentBase
+        let refreshMetadata = !reuseMetadata || basesChanged || headerState != entry.fileHeaderState
+        if basesChanged {
             clearAliases(entry)
             entry.fileInfoBase = info
             entry.fileCommentBase = comments
             host.pointee.vi = info == 0 ? nil : entry.storage("file-info").copy(Array(repeating: vorbis_info(), count: max(1, links)))
             host.pointee.vc = comments == 0 ? nil : entry.storage("file-comments").copy(Array(repeating: vorbis_comment(), count: max(1, links)))
         }
-        for index in 0..<max(1, links) {
+        // A successful read in the same link preserves its header records.
+        for index in 0..<(refreshMetadata ? max(1, links) : 0) {
             if let hostInfo = host.pointee.vi?.advanced(by: index) {
                 let address = info + Int64(index) * 56
                 let owner = alias(Int(bitPattern: hostInfo), logical: address, kind: .info, owner: entry)
@@ -141,7 +147,10 @@ extension NativeBridge {
                 try project(owner)
             }
         }
-        for (key, offset) in [("offsets", 72), ("data", 80), ("serials", 88), ("lengths", 96)] {
+        entry.fileHeaderState = headerState
+        // File setup owns these arrays. A successful read in the same link does not replace them.
+        let indexFields = refreshMetadata ? [("offsets", 72), ("data", 80), ("serials", 88), ("lengths", 96)] : []
+        for (key, offset) in indexFields {
             let base = try kernel.load(file + Int64(offset), Int64.self)
             if entry.fileArrayBases[key] == base { continue }
             entry.fileArrayBases[key] = base
@@ -180,7 +189,7 @@ extension NativeBridge {
         let bitstream = try kernel.allocate(4)
         defer { kernel.release(bitstream) }
         let result = try kernel.port_ov_read_float(entry.address, output == 0 ? 0 : planes, count, bitstream)
-        try projectFile(entry)
+        try projectFile(entry, reuseMetadata: result > 0)
         if result > 0 {
             if let output = nativePointer(output, UnsafeMutablePointer<UnsafeMutablePointer<Float>?>?.self) {
                 let info = try kernel.port_ov_info(entry.address, -1)
@@ -197,10 +206,10 @@ extension NativeBridge {
                      signed: Int32, link: Int, filter: NativeFilter? = nil, parameter: Int = 0) throws -> Int {
         guard let output = nativePointer(output, UInt8.self), count >= 0, word == 1 || word == 2 else { return -131 }
         let entry = try record(host, as: .file)
-        let bytes = try kernel.allocate(Int64(count))
-        defer { kernel.release(bytes) }
-        let bitstream = try kernel.allocate(4)
-        defer { kernel.release(bitstream) }
+        let scratch = try kernel.acquireIntegerPCMOutput(count: Int64(count))
+        defer { kernel.releaseIntegerPCMOutput(scratch) }
+        let bytes = scratch.data
+        let bitstream = scratch.link
         var token: Int64 = 0
         defer { if token != 0 { kernel.releaseFilter(token) } }
         if let filter {
@@ -214,7 +223,7 @@ extension NativeBridge {
         }
         let result = try kernel.port_ov_read_filter(entry.address, bytes, count, endian, word, signed, bitstream,
                                                     token == 0 ? 0 : -5, token)
-        try projectFile(entry)
+        try projectFile(entry, reuseMetadata: result > 0)
         if result > 0 {
             for (index, byte) in try kernel.bytes(at: bytes, count: Int(result)).enumerated() { output[index] = byte }
             try nativePointer(link, Int32.self)?.pointee = kernel.load(bitstream, Int32.self)
