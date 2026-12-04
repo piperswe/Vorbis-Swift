@@ -201,7 +201,7 @@ private struct FloorFit {
         let width = end - start
         let change = last - first
         let step = change / width
-        let extra = change < 0 ? step - 1 : step + 1
+        let direction: Int32 = change < 0 ? -1 : 1
         let remainder = abs(change) - abs(step * width)
         var error: Int32 = 0
         var y = first
@@ -216,13 +216,12 @@ private struct FloorFit {
                     return true
                 }
             }
-            error += remainder
-            if error >= width {
-                error -= width
-                y += extra
-            } else {
-                y += step
-            }
+            // The floor has at most 4,096 bins. The accumulated error is
+            // below twice the width, so the sign gives the crossing mask.
+            error &+= remainder
+            let crossing = ~((error &- width) >> 31)
+            error &-= width & crossing
+            y &+= step &+ (direction & crossing)
         }
         let length = Float(width)
         if maxOver * maxOver / length > maxError || maxUnder * maxUnder / length > maxError { return false }
