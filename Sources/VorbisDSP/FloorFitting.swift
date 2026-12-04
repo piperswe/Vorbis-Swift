@@ -199,6 +199,10 @@ private struct FloorFit {
     private func exceedsError(start: Int32, end: Int32, first: Int32, last: Int32,
                               bins: [UInt16]) -> Bool {
         let width = end - start
+        // These integral limits are exact for the bounded floor levels.
+        if width >= 32, maxOver == 60, maxUnder == 30 {
+            return exceedsStandardError(start: start, end: end, first: first, last: last, bins: bins)
+        }
         let change = last - first
         let step = change / width
         let direction: Int32 = change < 0 ? -1 : 1
@@ -226,6 +230,59 @@ private struct FloorFit {
         let length = Float(width)
         if maxOver * maxOver / length > maxError || maxUnder * maxUnder / length > maxError { return false }
         return Float(deviation / width) > maxError
+    }
+
+    private func exceedsStandardError(start: Int32, end: Int32, first: Int32, last: Int32, bins: [UInt16]) -> Bool {
+        let width = end - start
+        let change = last - first
+        let slope = change / width
+        let direction: Int32 = change < 0 ? -1 : 1
+        let remainder = abs(change) - abs(slope * width)
+        let lanes = SIMD4<Int32>(0, 1, 2, 3)
+        let widthVector = SIMD4<Int32>(repeating: width)
+        let offsets = lanes &* remainder
+        // Each lane starts at a different point on the same integer line.
+        let laneSteps = SIMD4<Int32>(0, 0, (2 * remainder) / width, (3 * remainder) / width)
+        var phase = offsets &- laneSteps &* width
+        var levels = SIMD4(repeating: first) &+ lanes &* slope &+ laneSteps &* direction
+        let wholeStep = 4 * slope + direction * ((4 * remainder) / width)
+        let phaseStep = (4 * remainder) % width
+        var deviation = SIMD4<Int32>.zero
+        var bin = Int(start)
+        // The first audible bin is checked even when its quantized level is zero.
+        if bins[bin] & Self.audibleBit != 0 && bins[bin] & Self.levelMask == 0
+            && (first < -60 || first > 30) {
+            return true
+        }
+        while bin + 4 <= Int(end) {
+            let packed = SIMD4(Int32(bins[bin]), Int32(bins[bin + 1]), Int32(bins[bin + 2]), Int32(bins[bin + 3]))
+            let values = packed & Int32(Self.levelMask)
+            let difference = levels &- values
+            let audible = ((packed & Int32(Self.audibleBit)) .!= 0) .& (values .!= 0)
+            if any(audible .& ((difference .< -60) .| (difference .> 30))) { return true }
+            deviation = deviation &+ (difference &* difference)
+            // Advance the four lanes by a complete group while retaining each remainder.
+            phase = phase &+ phaseStep
+            let crossing = phase .>= widthVector
+            phase.replace(with: phase &- width, where: crossing)
+            levels = levels &+ wholeStep
+            levels.replace(with: levels &+ direction, where: crossing)
+            bin += 4
+        }
+        var remainderDeviation: Int32 = 0
+        for lane in 0..<(Int(end) - bin) {
+            let packed = bins[bin + lane]
+            let value = Int32(packed & Self.levelMask)
+            let difference = levels[lane] - value
+            if packed & Self.audibleBit != 0, value != 0, difference < -60 || difference > 30 {
+                return true
+            }
+            remainderDeviation &+= difference &* difference
+        }
+        let length = Float(width)
+        if maxOver * maxOver / length > maxError || maxUnder * maxUnder / length > maxError { return false }
+        let total = deviation[0] &+ deviation[1] &+ deviation[2] &+ deviation[3] &+ remainderDeviation
+        return Float(total / width) > maxError
     }
 }
 
