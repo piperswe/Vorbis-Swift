@@ -19,6 +19,15 @@ private struct FloorFitSums {
 private struct FloorFitInterval {
     var audible = FloorFitSums()
     var masked = FloorFitSums()
+
+    mutating func add(x: Int32, y: Int32, isAudible: Bool) {
+        guard y != 0 else { return }
+        if isAudible {
+            audible.add(x: x, y: y)
+        } else {
+            masked.add(x: x, y: y)
+        }
+    }
 }
 
 private struct FloorFitPoint {
@@ -78,7 +87,7 @@ private struct FloorFit {
     }
 
     func fit(mask: [Float], mdct: [Float]) throws -> [Int32]? {
-        let bins = mask.indices.map { bin -> UInt16 in
+        func quantize(_ bin: Int) -> UInt16 {
             let sample = mask[bin]
             let scaled = sample * Float(bitPattern: 1089080993) + 1023.5
             let level: UInt16
@@ -89,22 +98,25 @@ private struct FloorFit {
             }
             return mdct[bin] + attenuation >= sample ? level | Self.audibleBit : level
         }
+        var sample = quantize(0)
+        var bins: [UInt16] = []
+        bins.reserveCapacity(count)
+        bins.append(sample)
         var intervals: [FloorFitInterval] = []
         intervals.reserveCapacity(posts.count - 1)
         var hasAudible = false
         for i in 0..<(sorted.count - 1) {
             var interval = FloorFitInterval()
-            for bin in sorted[i]...min(sorted[i + 1], count - 1) {
-                let sample = bins[bin]
-                let level = Int32(sample & Self.levelMask)
-                guard level != 0 else { continue }
-                if sample & Self.audibleBit != 0 {
-                    interval.audible.add(x: Int32(bin), y: level)
-                    hasAudible = true
-                } else {
-                    interval.masked.add(x: Int32(bin), y: level)
-                }
+            let start = sorted[i]
+            let end = min(sorted[i + 1] + 1, count)
+            // Adjacent intervals both include their shared endpoint.
+            interval.add(x: Int32(start), y: Int32(sample & Self.levelMask), isAudible: sample & Self.audibleBit != 0)
+            for bin in (start + 1)..<end {
+                sample = quantize(bin)
+                bins.append(sample)
+                interval.add(x: Int32(bin), y: Int32(sample & Self.levelMask), isAudible: sample & Self.audibleBit != 0)
             }
+            hasAudible = hasAudible || interval.audible.count != 0
             intervals.append(interval)
         }
         guard hasAudible else { return nil }
