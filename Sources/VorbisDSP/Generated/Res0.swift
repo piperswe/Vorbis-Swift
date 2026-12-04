@@ -1363,7 +1363,7 @@ extension Kernel {
     }
 
     func port_res0_free_look(_ v_i: Int64) throws -> Void {
-        residue2Plans.removeValue(forKey: v_i)
+        residueDecodingPlans.removeValue(forKey: v_i)
         residueForwardPaths.removeValue(forKey: v_i)
         var v_inc: Int32 = 0
         var v_inc13: Int32 = 0
