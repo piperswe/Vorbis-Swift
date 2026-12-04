@@ -171,6 +171,60 @@ final class MemorySafetyTests: XCTestCase {
         }
     }
 
+    func testSurroundInversePreservesAliasedPlanesAndAdjacentBytes() throws {
+        let kernel = Kernel()
+        for size in [256, 2048] {
+            let lookup = try kernel.allocate(32)
+            try kernel.port_mdct_init(lookup, Int32(size))
+            let plan = try kernel.mdctPlan(lookup)
+            let half = size / 2
+            let planeBytes = Int64(size * 4 + 16)
+            let capacity = 6 * planeBytes
+            let expected = try kernel.allocate(capacity)
+            let selected = try kernel.allocate(capacity)
+            let sentinel = [UInt8](repeating: 0xa9, count: Int(capacity))
+            let weights = (0..<half).map { Float($0 + 1) / Float(half + 1) }
+            let spectra = (0..<6).map { channel in
+                (0..<half).map { bin -> Float in
+                    if channel == 3 { return -.zero }
+                    let value = (channel + 3) * (bin + 7)
+                    return Float(value % 101 - 50) / 64
+                }
+            }
+            let work = try XCTUnwrap(plan.checkedSurroundWork(spectra.flatMap { $0 }))
+            let scalar = spectra.map { plan.inverseWork($0) }
+            var nonfinite = spectra
+            nonfinite[0][0] = .infinity
+            XCTAssertNil(plan.checkedSurroundWork(nonfinite.flatMap { $0 }))
+
+            for aliases in [false, true] {
+                var offsets = (0..<6).map { Int64($0) * planeBytes + 8 }
+                if aliases { offsets[5] = offsets[4] }
+                for overlap in [false, true] {
+                    try kernel.write(sentinel, at: expected)
+                    try kernel.write(sentinel, at: selected)
+                    let destinations = offsets.map { selected + $0 }
+                    if overlap {
+                        let next = offsets.map { $0 + Int64(half * 4) }
+                        for channel in offsets.indices {
+                            try kernel.overlapInverseWork(scalar[channel], plan: plan, weights: weights,
+                                                          previous: expected + offsets[channel], next: expected + next[channel])
+                        }
+                        try kernel.overlapSurroundInverseWork(work, plan: plan, weights: weights,
+                                                               previous: destinations, next: next.map { selected + $0 })
+                    } else {
+                        for channel in offsets.indices {
+                            try kernel.writeInverseWork(scalar[channel], plan: plan, at: expected + offsets[channel])
+                        }
+                        try kernel.writeSurroundInverseWork(work, plan: plan, destinations: destinations)
+                    }
+                    XCTAssertEqual(try kernel.bytes(at: selected, count: Int(capacity)),
+                                   try kernel.bytes(at: expected, count: Int(capacity)))
+                }
+            }
+        }
+    }
+
     func testStereoInverseOverlapMatchesSeparateChannelOverlap() throws {
         let kernel = Kernel()
         for size in [64, 256, 2048] {
