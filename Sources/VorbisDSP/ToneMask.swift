@@ -87,8 +87,12 @@ struct ToneMaskPlan {
             if peak + 6 > mask[bin] {
                 let band = Int(clamping: position >> octaveShift).clamped(to: 0...(Self.bands - 1))
                 let choice = (Double(peak + offset) - 30) * Double(Float(0.1))
-                let level = (Int32(exactly: choice.rounded(.towardZero)) ?? .min)
-                let curve = curves[band * Self.levels + Int(level).clamped(to: 0...(Self.levels - 1))]
+                // Out-of-range Int32 values and NaNs use the first tone curve.
+                let last = Self.levels - 1
+                let level = choice >= 1 && choice < Double(Int32.max) + 1
+                    ? (choice >= Double(last) ? last : Int(choice))
+                    : 0
+                let curve = curves[band * Self.levels + level]
                 let center = Float(Int32(truncatingIfNeeded: position &- firstOctave))
                 let first = center + (curve.posts[0] - Self.curveCenter) * Float(linesPerEighth)
                     - Float(linesPerEighth >> 1)
