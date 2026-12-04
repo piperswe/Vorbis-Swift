@@ -647,6 +647,7 @@ private struct MemoryRegion {
     var floorEncoders: [Int64: FloorEncodingPlan] = [:]
     var floorDecoders: [Int64: FloorDecodingPlan] = [:]
     var bundledSynthesisPlans: [BundledSynthesisPlan?] = [nil, nil]
+    var synthesisModes: [SynthesisModePlan?] = [nil, nil]
     var floorGains: [Float]?
     var fileSynthesisContext: (block: Int64, previousMode: Int64)?
     var deferredFileSynthesis: DeferredFileSynthesis?
@@ -924,6 +925,18 @@ private struct MemoryRegion {
         if values.isEmpty { return }
         let start = try position(address, count: values.count * 4)
         arena.write32s(values, at: start, UInt32.init(bitPattern:))
+    }
+
+    func bindSynthesisPlaneOffsets(at address: Int64, channels: Int, planeBytes: Int64) throws {
+        guard (1...255).contains(channels) else { throw KernelFault.invalidSize }
+        let pointerBytes = channels * 8
+        let start = try position(address, count: pointerBytes)
+        let first = try displaced(address, Int64(pointerBytes))
+        _ = try displaced(first, Int64(channels - 1) * planeBytes)
+        for channel in 0..<channels {
+            let plane = first + Int64(channel) * planeBytes
+            arena.write(UInt64(plane), at: start + channel * 8, width: 8)
+        }
     }
 
     func int64s(at address: Int64, count: Int) throws -> [Int64] {

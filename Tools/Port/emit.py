@@ -70,6 +70,10 @@ def emit(name, f):
     lines = [signature(name, f, visibility)+' {']
     if name == 'vorbis_ftoi':
         return lines + ['    referenceRound(v_f)', '}']
+    if name == 'vorbis_synthesis':
+        table = next(i['args'][0] for _, block in f['blocks'] for i in block
+                     if i['op'] == 'getelementptr' and i['args'][0].startswith('&'))
+        return lines + ['    try synthesizePacket(v_vb, v_op, mappings: ' + value(table) + ')', '}']
     if name == 'vorbis_synthesis_pcmout':
         lines.append('    if v_pcm == 0, v_v >> 32 != 1 { return try pendingSynthesisSamples(v_v) }')
     if name == 'vorbis_synthesis_read':
