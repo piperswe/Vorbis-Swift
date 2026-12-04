@@ -6,6 +6,9 @@ struct ForwardFFT {
     let trig: [Float]
 
     func transform(_ input: consuming [Float]) -> [Float] {
+        // Fixed radix schedules let the compiler specialize the common block sizes.
+        if size == 256, input.allSatisfy({ $0.isFinite }) { return transform256(consume input) }
+        if size == 2048, input.allSatisfy({ $0.isFinite }) { return transform2048(consume input) }
         var source = consume input
         var destination = [Float](repeating: 0, count: size)
         var groups = size
@@ -15,17 +18,61 @@ struct ForwardFFT {
             if groups == 2 {
                 groups /= 2
                 twiddle -= width
-                radix2(source, into: &destination, width: width, groups: groups, twiddle: twiddle)
+                regularRadix2(source, into: &destination, width: width, groups: groups, twiddle: twiddle)
             } else {
                 groups /= 4
                 twiddle -= 3 * width
-                radix4(source, into: &destination, width: width, groups: groups, twiddle: twiddle)
+                regularRadix4(source, into: &destination, width: width, groups: groups, twiddle: twiddle)
             }
             swap(&source, &destination)
         }
         return source
     }
 
+    private func transform256(_ input: consuming [Float]) -> [Float] {
+        var source = consume input
+        var destination = [Float](repeating: 0, count: 256)
+        radix4(source, into: &destination, width: 1, groups: 64, twiddle: 252)
+        swap(&source, &destination)
+        radix4(source, into: &destination, width: 4, groups: 16, twiddle: 240)
+        swap(&source, &destination)
+        radix4(source, into: &destination, width: 16, groups: 4, twiddle: 192)
+        swap(&source, &destination)
+        radix4(source, into: &destination, width: 64, groups: 1, twiddle: 0)
+        swap(&source, &destination)
+        return source
+    }
+
+    private func transform2048(_ input: consuming [Float]) -> [Float] {
+        var source = consume input
+        var destination = [Float](repeating: 0, count: 2048)
+        radix4(source, into: &destination, width: 1, groups: 512, twiddle: 2044)
+        swap(&source, &destination)
+        radix4(source, into: &destination, width: 4, groups: 128, twiddle: 2032)
+        swap(&source, &destination)
+        radix4(source, into: &destination, width: 16, groups: 32, twiddle: 1984)
+        swap(&source, &destination)
+        radix4(source, into: &destination, width: 64, groups: 8, twiddle: 1792)
+        swap(&source, &destination)
+        radix4(source, into: &destination, width: 256, groups: 2, twiddle: 1024)
+        swap(&source, &destination)
+        radix2(source, into: &destination, width: 1024, groups: 1, twiddle: 0)
+        swap(&source, &destination)
+        return source
+    }
+
+    // Keep the general radix arithmetic behind one call boundary.
+    @inline(never)
+    private func regularRadix2(_ source: [Float], into output: inout [Float], width: Int, groups: Int, twiddle: Int) {
+        radix2(source, into: &output, width: width, groups: groups, twiddle: twiddle)
+    }
+
+    @inline(never)
+    private func regularRadix4(_ source: [Float], into output: inout [Float], width: Int, groups: Int, twiddle: Int) {
+        radix4(source, into: &output, width: width, groups: groups, twiddle: twiddle)
+    }
+
+    @inline(__always)
     private func radix2(_ source: [Float], into output: inout [Float], width: Int, groups: Int, twiddle: Int) {
         let half = width * groups
         for group in 0..<groups {
@@ -54,6 +101,7 @@ struct ForwardFFT {
         }
     }
 
+    @inline(__always)
     private func radix4(_ source: [Float], into output: inout [Float], width: Int, groups: Int, twiddle: Int) {
         let quarter = width * groups
         let sqrtHalf: Float = 0.70710678118654752
