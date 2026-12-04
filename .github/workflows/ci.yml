@@ -15,17 +15,17 @@ jobs:
       - uses: swift-actions/setup-swift@v2
         with:
           swift-version: "6.1"
-      - run: swift test -j 4
+      # Run the full 528-case round-trip matrix with optimized DSP in release.
+      - run: swift test -j 4 --skip 'UpstreamTests/testWriteReadMatrix$'
       - run: swift test -c release -j 4
       - run: Tests/Reference/consumers.sh
   memory-safety:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: "6.3"
-      - run: Tests/Reference/memory-safety.sh
+      - run: |
+          swift --version
+          Tests/Reference/memory-safety.sh
   reference:
     runs-on: ubuntu-24.04
     steps:
