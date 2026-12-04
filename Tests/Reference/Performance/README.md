@@ -236,3 +236,32 @@ done
 
 The output columns give the clip, output path, sample count, number of
 changed sample values, and maximum absolute difference.
+
+## Managed 5.1 streams with long blocks
+
+Use the same stereo input files and 5.1 projection as above. The managed
+bitrate setting below produces 512- and 4,096-sample blocks in FFmpeg
+7.1.5 with Xiph libvorbis. Keep the generated Ogg bytes for repeats.
+Set `baseline` to the `b263639` build to reproduce the paired refinement
+comparison, and `candidate` to the `6b440ac` build.
+
+```sh
+mkdir -p inputs-surround-managed
+for clip in tonal transient; do
+    ffmpeg -v error -nostdin -i "inputs-60s/$clip.wav" -t 30 \
+        -af 'pan=5.1|FL=FL|FR=FR|FC=0.5*FL+0.5*FR|LFE=0.25*FL|BL=0.7*FR|BR=0.7*FL' \
+        -c:a libvorbis -b:a 90000 "inputs-surround-managed/$clip.ogg"
+done
+taskset -c "$VORBIS_BENCHMARK_CPU" python3 "$performance/benchmark-release.py" \
+    inputs-surround-managed upstream="$reference/examples" prior="$baseline/examples" \
+    selected="$candidate/examples" --rounds 13 \
+    --operation decoder_example --operation vorbisfile_example
+python3 "$performance/verify-release.py" inputs-surround-managed \
+    "$reference/examples" "$candidate/examples" --decode-only
+python3 "$performance/verify-float-release.py" "$reference/fixture" "$candidate/fixture" \
+    inputs-surround-managed
+```
+
+For the original-to-refined replay, set `-t 2`, keep only the tonal clip,
+and run three rounds with the original, combined, and refined Swift
+binaries in the same group as Xiph.

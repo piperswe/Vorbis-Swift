@@ -97,3 +97,41 @@ bit. The reference coverage allows Float32 error up to 2e-5.
 - [Exact encoded streams](results/combined-aligned-setup-packet-checks.txt)
 - [Decoder sample differences](results/combined-aligned-setup-sample-differences.txt)
 - [Exact surround and silence PCM](results/selected-surround-and-silence-exact.txt)
+
+## Checked long-block surround refinement
+
+The `6b440ac` source fuses validation and input rotation in the checked
+six-channel inverse transform. That removes an intermediate packed array
+and enables the checked path for 4,096-sample blocks. The managed stereo
+to 5.1 projection uses 90 kb/s Vorbis at 44.1 kHz and produces 512- and
+4,096-sample blocks. Tests use the same Ogg bytes for every decoder.
+
+| Managed 5.1 workload | First paired CPU change vs `b263639` | Repeat paired CPU change | Refined Swift median CPU / Xiph |
+| --- | ---: | ---: | ---: |
+| Tonal packet decode | -9.7% | -5.0% | 1.61–1.64× |
+| Tonal file decode | -8.9% | -10.4% | 1.58–1.60× |
+| Transient packet decode | -1.0% | -4.8% | 1.52–1.55× |
+| Transient file decode | -12.5% | -9.8% | 1.47–1.55× |
+
+Both runs use 13 rounds. The ordinary 5.1 comparisons at qualities 4 and
+10 changed from -2.8% to +1.4% paired. All 18 Float32 and PCM16 comparisons
+across the three corpora matched Xiph byte for byte.
+
+The two-second managed replay used 25.55 ms packet and 34.82 ms file CPU
+on the refined build. Original Swift used 2,969.32 ms and 3,304.66 ms.
+Xiph used 9.27 ms and 8.00 ms. Both paths produced byte-exact PCM16 on
+the original, combined, and refined Swift releases. The raw records
+show host-load variation, especially in the short file comparison.
+
+- [Managed 5.1 first run](results/checked-surround-managed-first.txt) and [repeat](results/checked-surround-managed-repeat.txt)
+- [Ordinary 5.1 comparison](results/checked-surround-quality4.txt) and [quality-10 comparison](results/checked-surround-quality10.txt)
+- [Managed input hashes](results/checked-surround-managed-hashes.txt) and [exact PCM checks](results/checked-surround-exact-pcm.txt)
+- [Short original-to-refined comparison](results/checked-surround-short-original.txt) and [exact PCM checks](results/checked-surround-short-exact.txt)
+
+The refined source passed all 41 Swift 6.1.3 release tests, Swift
+6.3.3 strict memory-safety checking, and the 528-case native ABI matrix
+with callback, control, and buffer checks. The six encoded streams
+continued to match Xiph packet for packet. The full 39-case decoder
+sample comparison retained the same Float32 and PCM16 limits.
+[Exact encoded streams](results/checked-surround-combined-packet-checks.txt)
+and [decoder sample differences](results/checked-surround-combined-pcm-tolerance.txt).
