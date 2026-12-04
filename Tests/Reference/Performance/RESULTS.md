@@ -100,7 +100,7 @@ bit. The reference coverage allows Float32 error up to 2e-5.
 
 ## Checked long-block surround refinement
 
-The `6b440ac` source fuses validation and input rotation in the checked
+The `29a496f` source fuses validation and input rotation in the checked
 six-channel inverse transform. That removes an intermediate packed array
 and enables the checked path for 4,096-sample blocks. The managed stereo
 to 5.1 projection uses 90 kb/s Vorbis at 44.1 kHz and produces 512- and

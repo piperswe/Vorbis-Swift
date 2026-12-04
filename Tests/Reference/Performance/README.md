@@ -243,7 +243,7 @@ Use the same stereo input files and 5.1 projection as above. The managed
 bitrate setting below produces 512- and 4,096-sample blocks in FFmpeg
 7.1.5 with Xiph libvorbis. Keep the generated Ogg bytes for repeats.
 Set `baseline` to the `b263639` build to reproduce the paired refinement
-comparison, and `candidate` to the `6b440ac` build.
+comparison, and `candidate` to the `29a496f` build.
 
 ```sh
 mkdir -p inputs-surround-managed
