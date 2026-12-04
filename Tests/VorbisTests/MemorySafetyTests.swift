@@ -5,6 +5,47 @@ import Vorbis
 @_spi(Port) @testable import VorbisDSP
 
 final class MemorySafetyTests: XCTestCase {
+    func testSynthesisPreservesPacketHeaderErrorsAndWindowFlags() throws {
+        let kernel = Kernel()
+        let block = try kernel.allocate(152)
+        let packet = try kernel.allocate(48)
+        XCTAssertEqual(try kernel.port_vorbis_synthesis(block, packet), -136)
+
+        let dsp = try kernel.allocate(144)
+        let backend = try kernel.allocate(88)
+        let info = try kernel.allocate(56)
+        let setup = try kernel.allocate(56)
+        let bytes = try kernel.allocate(1)
+        try kernel.store(block + 104, dsp)
+        try kernel.store(dsp + 136, backend)
+        try kernel.store(dsp + 8, info)
+        try kernel.store(info + 48, setup)
+        XCTAssertEqual(try kernel.port_vorbis_synthesis(block, packet), -135)
+
+        try kernel.store(packet, bytes)
+        try kernel.store(packet + 8, Int64(1))
+        try kernel.store(bytes, UInt8(1))
+        XCTAssertEqual(try kernel.port_vorbis_synthesis(block, packet), -135)
+
+        try kernel.store(bytes, UInt8(0))
+        try kernel.store(backend + 80, Int32(8))
+        XCTAssertEqual(try kernel.port_vorbis_synthesis(block, packet), -136)
+
+        try kernel.store(backend + 80, Int32(1))
+        XCTAssertEqual(try kernel.port_vorbis_synthesis(block, packet), -136)
+        XCTAssertEqual(try kernel.load(block + 76, Int32.self), 0)
+
+        let mode = try kernel.allocate(16)
+        try kernel.store(setup + 40, mode)
+        try kernel.store(mode, Int32(1))
+        try kernel.store(backend + 80, Int32(6))
+        try kernel.store(bytes, UInt8(0x80))
+        XCTAssertEqual(try kernel.port_vorbis_synthesis(block, packet), -136)
+        XCTAssertEqual(try kernel.load(block + 48, Int64.self), 1)
+        XCTAssertEqual(try kernel.load(block + 64, Int64.self), -1)
+        XCTAssertEqual(try kernel.port_oggpack_look(block + 8, 1), -1)
+    }
+
     func testPCMCountOnlyAndReadKeepTheSameCursor() throws {
         let kernel = Kernel()
         let state = try kernel.allocate(144)
