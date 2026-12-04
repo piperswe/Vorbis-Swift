@@ -11,6 +11,7 @@ struct EnvelopeAmplitudePlan {
 
     let mdct: MDCTPlan
     let window: [Float]
+    let finiteWindow: Bool
     let minimum: Float
     let maximumPenalty: Float
     let bands: [Band]
@@ -18,6 +19,7 @@ struct EnvelopeAmplitudePlan {
     init(kernel: Kernel, envelope: Int64, global: Int64, bands address: Int64) throws {
         mdct = try kernel.mdctPlan(envelope + 16)
         window = try kernel.floats(at: kernel.load(envelope + 48, Int64.self), count: 128)
+        finiteWindow = window.allSatisfy(\.isFinite)
         minimum = try kernel.load(envelope + 12, Float.self)
         maximumPenalty = try kernel.load(global + 60, Float.self)
         bands = try (0..<7).map { band in
@@ -53,8 +55,14 @@ extension Kernel {
             envelopeAmplitudePlans[envelope] = plan
         }
         var samples = try floats(at: input, count: count)
-        for i in samples.indices { samples[i] *= plan.window[i] }
-        var coefficients = plan.mdct.forward(samples)
+        var coefficients: [Float]
+        if plan.finiteWindow, samples.allSatisfy({ $0 == 0 }) {
+            // The envelope reads the transform through squared magnitudes.
+            coefficients = consume samples
+        } else {
+            for i in samples.indices { samples[i] *= plan.window[i] }
+            coefficients = plan.mdct.forward(samples)
+        }
         let minimum = plan.minimum
         let maximumPenalty = plan.maximumPenalty
         var penalty = maximumPenalty - Float(halfStretch - 2)
