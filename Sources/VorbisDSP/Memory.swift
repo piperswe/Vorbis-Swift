@@ -309,17 +309,19 @@ private struct RegionStorage: Sendable {
     }
 
     @inline(__always)
-    func read32s<T>(at start: Int, count: Int, _ value: (UInt32) -> T) -> [T] {
-        guard start & 3 == 0 else {
-            return (0..<count).map { value(UInt32(truncatingIfNeeded: read(at: start + $0 * 4, width: 4))) }
+    func read32s<T>(at start: Int, count: Int, zero: T, _ value: (UInt32) -> T) -> [T] {
+        var result = [T](repeating: zero, count: count)
+        let pairs = count / 2
+        for pair in 0..<pairs {
+            let word = read(at: start + 8 * pair, width: 8)
+            let index = 2 * pair
+            result[index + 1] = value(UInt32(truncatingIfNeeded: word >> 32))
+            result[index] = value(UInt32(truncatingIfNeeded: word))
         }
-        let firstLane = (start & 4) >> 2
-        let firstWord = start >> 3
-        return (0..<count).map { index in
-            let lane = index + firstLane
-            let word = words[firstWord + (lane >> 1)] >> ((lane & 1) << 5)
-            return value(UInt32(truncatingIfNeeded: word))
+        if count % 2 != 0 {
+            result[2 * pairs] = value(UInt32(truncatingIfNeeded: read(at: start + 8 * pairs, width: 4)))
         }
+        return result
     }
 
     @inline(__always)
@@ -644,17 +646,17 @@ private struct MemoryRegion {
         guard count >= 0, count <= Int.max / 4 else { throw KernelFault.invalidSize }
         if count == 0 { return [] }
         if let (tables, start) = try tableRange(address, count: count * 4) {
-            return tables.read32s(at: start, count: count, Float.init(bitPattern:))
+            return tables.read32s(at: start, count: count, zero: Float.zero, Float.init(bitPattern:))
         }
         let start = try position(address, count: count * 4)
-        return arena.read32s(at: start, count: count, Float.init(bitPattern:))
+        return arena.read32s(at: start, count: count, zero: Float.zero, Float.init(bitPattern:))
     }
 
     func int32s(at address: Int64, count: Int) throws -> [Int32] {
         guard count >= 0, count <= Int.max / 4 else { throw KernelFault.invalidSize }
         if count == 0 { return [] }
         let start = try position(address, count: count * 4)
-        return arena.read32s(at: start, count: count, Int32.init(bitPattern:))
+        return arena.read32s(at: start, count: count, zero: Int32(0), Int32.init(bitPattern:))
     }
 
     func writeInt32s(_ values: ArraySlice<Int32>, at address: Int64) throws {
