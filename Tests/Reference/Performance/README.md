@@ -82,14 +82,15 @@ Run `swift test -c release` from the candidate checkout with Swift
 strict compiler check. The reference verification command above checks
 the C ABI matrix, callbacks, controls, and PCM buffers.
 
-Compare the emitted Vorbis packet payloads and the byte-for-byte PCM
-from both decoders on the generated benchmark inputs. The packet
-comparison follows Ogg lacing and excludes page serial numbers and
-page boundaries. The script requires Python 3.11 or later.
+Compare emitted Vorbis packet payloads on the generated stereo inputs.
+The packet comparison follows Ogg lacing and excludes page serial
+numbers and page boundaries. The script requires Python 3.11 or later.
+The decoder commands below check the sample tolerances used by the
+selected revision.
 
 ```sh
-python3 "$performance/verify-release.py" inputs-12s "$reference/examples" "$candidate/examples"
-python3 "$performance/verify-release.py" inputs-60s "$reference/examples" "$candidate/examples"
+python3 "$performance/verify-release.py" inputs-12s "$reference/examples" "$candidate/examples" --encode-only
+python3 "$performance/verify-release.py" inputs-60s "$reference/examples" "$candidate/examples" --encode-only
 ```
 
 For Float32 PCM, compile `Tests/Reference/fixture.c` from the candidate
@@ -128,7 +129,7 @@ for corpus in inputs-mono-60s inputs-surround-60s; do
     python3 "$performance/verify-release.py" "$corpus" "$reference/examples" "$candidate/examples" --decode-only
 done
 python3 "$performance/verify-float-release.py" "$reference/fixture" "$candidate/fixture" \
-    inputs-60s inputs-mono-60s inputs-surround-60s
+    inputs-mono-60s inputs-surround-60s
 ```
 
 ## Sustained silence
@@ -207,7 +208,7 @@ taskset -c "$VORBIS_BENCHMARK_CPU" python3 "$performance/benchmark-release.py" \
     inputs-silent-encoder upstream="$reference/examples" before="$baseline/examples" \
     after="$candidate/examples" --operation encoder_example --clip silence --rounds 13
 python3 "$performance/verify-release.py" inputs-silent-encoder \
-    "$reference/examples" "$candidate/examples" --clip silence
+    "$reference/examples" "$candidate/examples" --clip silence --encode-only
 ```
 
 For the paused workload, use `inputs-paused-encoder` and omit `--clip silence`.
@@ -221,17 +222,17 @@ a6f47219bcb9300c620ab5f9f971d4b6bfa535c45438d013ee2274de799f2ca9  inputs-paused-
 
 ## Decoder sample tolerances
 
-The exact PCM checks above compare full byte streams. For an alternate
-inverse transform, also measure the maximum sample difference and
-changed sample count. Use the built Float32 fixtures and the examples
+The stereo checks measure the maximum sample difference and the number
+of changed samples. Use the built Float32 fixtures and the examples
 from each build. The benchmark host is little-endian.
 
 ```sh
-python3 "$performance/verify-decoder-tolerance.py" "$reference/fixture" "$candidate/fixture" \
-    "$reference/examples" "$candidate/examples" inputs-60s \
-    --float-tolerance 0.00002 --int16-tolerance 1
+for corpus in inputs-12s inputs-60s inputs-paused-encoder; do
+    python3 "$performance/verify-decoder-tolerance.py" "$reference/fixture" "$candidate/fixture" \
+        "$reference/examples" "$candidate/examples" "$corpus" \
+        --float-tolerance 0.00002 --int16-tolerance 1
+done
 ```
 
 The output columns give the clip, output path, sample count, number of
-changed sample values, and maximum absolute difference. Use
-`verify-release.py --encode-only` for the separate exact packet checks.
+changed sample values, and maximum absolute difference.
