@@ -78,6 +78,41 @@ final class MemorySafetyTests: XCTestCase {
         }
     }
 
+    func testInverseOverlapPreservesBothCentersAndAdjacentBytes() throws {
+        let kernel = Kernel()
+        for size in [64, 256, 2048] {
+            let lookup = try kernel.allocate(32)
+            try kernel.port_mdct_init(lookup, Int32(size))
+            let plan = try kernel.mdctPlan(lookup)
+            let half = size / 2
+            let halfBytes = Int64(half * 4)
+            let buffer = try kernel.allocate(2 * halfBytes + 16)
+            let sentinel = [UInt8](repeating: 0xac, count: Int(2 * halfBytes + 16))
+            let coefficients = (0..<half).map { Float(($0 % 101) - 50) / 32 }
+            let earlier = (0..<half).map { Float($0 % 13 - 6) / 8 }
+            let weights = (0..<half).map { Float($0 + 1) / Float(half + 1) }
+            for samples in [coefficients, [Float](repeating: -.zero, count: half)] {
+                let pcm = plan.inverse(samples)
+                let work = plan.inverseWork(samples)
+                let expected = earlier.indices.map { i in
+                    (earlier[i] * weights[half - 1 - i] + pcm[i] * weights[i]).bitPattern
+                }
+                for (old, new) in [(8, 8 + halfBytes), (8 + halfBytes, 8)] {
+                    try kernel.write(sentinel, at: buffer)
+                    try kernel.writeFloats(earlier, at: buffer + old)
+                    try kernel.overlapInverseWork(work, plan: plan, weights: weights,
+                                                  previous: buffer + old, next: buffer + new)
+                    XCTAssertEqual(try kernel.floats(at: buffer + old, count: half).map(\.bitPattern), expected)
+                    XCTAssertEqual(try kernel.floats(at: buffer + new, count: half).map(\.bitPattern),
+                                   pcm.suffix(half).map(\.bitPattern))
+                    XCTAssertEqual(try kernel.bytes(at: buffer, count: 8), Array(sentinel.prefix(8)))
+                    XCTAssertEqual(try kernel.bytes(at: buffer + 2 * halfBytes + 8, count: 8),
+                                   Array(sentinel.suffix(8)))
+                }
+            }
+        }
+    }
+
     func testPackedIntegersPreserveSliceOffsetsAndAdjacentBytes() throws {
         let kernel = Kernel()
         let buffer = try kernel.allocate(32)
