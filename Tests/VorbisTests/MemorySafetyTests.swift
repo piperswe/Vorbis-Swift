@@ -181,7 +181,7 @@ final class MemorySafetyTests: XCTestCase {
             for bias in [Int32(0), 32768] {
                 try kernel.write(sentinel, at: output)
                 let destination = output + Int64(offset)
-                XCTAssertTrue(try kernel.packSurroundPCM16(planes: addresses, frames: samples.count,
+                XCTAssertTrue(try kernel.packSixChannelPCM16(planes: addresses, frames: samples.count,
                                                             output: destination, signed: bias == 0))
                 var expected: [UInt8] = []
                 for frame in samples.indices {

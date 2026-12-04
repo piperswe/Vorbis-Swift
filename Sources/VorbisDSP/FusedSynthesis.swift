@@ -31,7 +31,7 @@ extension Kernel {
         }
     }
 
-    func synthesizeSingleSubmap(_ block: Int64, _ mapping: Int64, _ blockSize: Int64, _ info: Int64,
+    func synthesizeCheckedMapping(_ block: Int64, _ mapping: Int64, _ blockSize: Int64, _ info: Int64,
                                 _ setup: Int64, _ backend: Int64) throws -> Bool {
         let channelCount = Int(try load(info + 4, Int32.self))
         guard (1...8).contains(channelCount), (64...8192).contains(blockSize) else { return false }

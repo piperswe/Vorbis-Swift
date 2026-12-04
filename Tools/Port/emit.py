@@ -331,7 +331,7 @@ def emit(name, f):
                 else: put('let _: '+types[t]+' = '+e)
             else: put(('' if i['id'] in shared else 'let ')+var(i['id'])+('' if i['id'] in shared else ': '+types[t])+' = '+e)
             if name == 'mapping0_inverse' and b == 'entry' and i['id'] == 'conv3':
-                put('if try synthesizeSingleSubmap(v_vb, v_l, v_conv3, v_value5, v_value7, v_value9) {')
+                put('if try synthesizeCheckedMapping(v_vb, v_l, v_conv3, v_value5, v_value7, v_value9) {')
                 put('    return 0')
                 put('}')
         if b not in bodies:

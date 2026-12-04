@@ -291,7 +291,7 @@ private struct RegionStorage: Sendable {
         }
     }
 
-    mutating func packSurroundPCM16(planes: [Int], frames: Int, destination: Int, bias: Int32) {
+    mutating func packSixChannelPCM16(planes: [Int], frames: Int, destination: Int, bias: Int32) {
         let pairs = frames / 2
         for pair in 0..<pairs {
             let offset = pair * 8
@@ -798,7 +798,7 @@ private struct MemoryRegion {
         return true
     }
 
-    func packSurroundPCM16(planes: [Int64], frames: Int, output: Int64, signed: Bool) throws -> Bool {
+    func packSixChannelPCM16(planes: [Int64], frames: Int, output: Int64, signed: Bool) throws -> Bool {
         guard (1...8192).contains(frames), planes.count == 6,
               planes.allSatisfy({ $0 >> 32 != 1 }) else { return false }
         let sampleBytes = frames * 4
@@ -808,7 +808,7 @@ private struct MemoryRegion {
         guard starts.allSatisfy({ $0 + sampleBytes <= destination || $0 >= destination + outputBytes }) else {
             return false
         }
-        arena.packSurroundPCM16(planes: starts, frames: frames, destination: destination, bias: signed ? 0 : 32768)
+        arena.packSixChannelPCM16(planes: starts, frames: frames, destination: destination, bias: signed ? 0 : 32768)
         return true
     }
 

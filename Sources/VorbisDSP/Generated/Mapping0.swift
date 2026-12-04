@@ -734,7 +734,7 @@ extension Kernel {
                 let v_pcmend: Int64 = try displaced(v_vb, 72)
                 try store(v_pcmend, Int32(v_conv))
                 v_conv3 = Int64(truncatingIfNeeded: v_conv)
-                if try synthesizeSingleSubmap(v_vb, v_l, v_conv3, v_value5, v_value7, v_value9) {
+                if try synthesizeCheckedMapping(v_vb, v_l, v_conv3, v_value5, v_value7, v_value9) {
                     return 0
                 }
                 let v_channels: Int64 = try displaced(v_value5, 4)

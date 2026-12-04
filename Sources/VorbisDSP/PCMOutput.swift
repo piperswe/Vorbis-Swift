@@ -92,7 +92,7 @@ extension Kernel {
         }
 
         if channels == 6, word == 2, bigEndian == 0,
-           try packSurroundPCM16(planes: planes, frames: frames, output: output, signed: signed != 0) {
+           try packSixChannelPCM16(planes: planes, frames: frames, output: output, signed: signed != 0) {
             return
         }
 
