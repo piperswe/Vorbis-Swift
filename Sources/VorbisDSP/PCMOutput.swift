@@ -36,6 +36,44 @@ extension Kernel {
         }
     }
 
+    func readStereoPCM16(_ file: Int64, output: Int64, byteLimit: Int32,
+                         signed: Bool, bitstream: Int64) throws -> Int64? {
+        guard try load(file + 128, Int32.self) >= 2 else { return nil }
+        let state = try displaced(file, 576)
+        let available: Int32
+        while true {
+            if try load(file + 128, Int32.self) == 4 {
+                let pending = try port_vorbis_synthesis_pcmout(state, 0)
+                if pending != 0 {
+                    available = pending
+                    break
+                }
+            }
+            let result = try port__fetch_and_process_packet(file, 0, 1, 1)
+            if result == -2 { return 0 }
+            if result <= 0 { return Int64(result) }
+        }
+
+        guard available > 0 else { return Int64(available) }
+        let info = try load(state + 8, Int64.self)
+        guard try load(info + 4, Int32.self) == 2 else { return nil }
+        let frames = min(available, byteLimit / 4)
+        guard frames > 0 else { return -131 }
+        let planes = try load(state + 16, Int64.self)
+        let offset = Int64(try load(state + 40, Int32.self)) * 4
+        let left = try displaced(load(planes, Int64.self), offset)
+        let right = try displaced(load(planes + 8, Int64.self), offset)
+        guard try packStereoPCM16(left: left, right: right, frames: Int(frames), output: output,
+                                  signed: signed) else { return nil }
+
+        _ = try port_vorbis_synthesis_read(state, frames)
+        let halfRate = try port_vorbis_synthesis_halfrate_p(load(file + 104, Int64.self))
+        let previousOffset = try load(file + 120, Int64.self)
+        try store(file + 120, previousOffset &+ (Int64(frames) << halfRate))
+        if bitstream != 0 { try store(bitstream, load(file + 144, Int32.self)) }
+        return Int64(frames) * 4
+    }
+
     func packIntegerPCM(_ pcmPointer: Int64, _ output: Int64, _ sampleCount: Int64,
                         _ channelCount: Int64, _ word: Int32, _ signed: Int32, _ bigEndian: Int32) throws {
         guard (1...8192).contains(sampleCount), (1...255).contains(channelCount),

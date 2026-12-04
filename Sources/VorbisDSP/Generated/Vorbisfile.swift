@@ -5547,6 +5547,11 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_ov_read_filter(_ v_vf: Int64, _ v_buffer: Int64, _ v_length: Int32, _ v_bigendianp: Int32, _ v_word: Int32, _ v_sgned: Int32, _ v_bitstream: Int64, _ v_filter: Int64, _ v_filter_param: Int64) throws -> Int64 {
+        if v_word == 2, v_bigendianp == 0, v_filter == 0,
+           let packed = try readStereoPCM16(v_vf, output: v_buffer, byteLimit: v_length,
+                                           signed: v_sgned != 0, bitstream: v_bitstream) {
+            return packed
+        }
         var v_add_ptr: Int64 = 0
         var v_add_ptr113: Int64 = 0
         var v_add_ptr131: Int64 = 0

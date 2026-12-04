@@ -72,6 +72,14 @@ def emit(name, f):
         return lines + ['    referenceRound(v_f)', '}']
     if name == 'vorbis_synthesis_blockin':
         lines.append('    if try advanceSteadySynthesis(v_v, block: v_vb) { return 0 }')
+    if name == 'ov_read_filter':
+        lines += [
+            '    if v_word == 2, v_bigendianp == 0, v_filter == 0,',
+            '       let packed = try readStereoPCM16(v_vf, output: v_buffer, byteLimit: v_length,',
+            '                                       signed: v_sgned != 0, bitstream: v_bitstream) {',
+            '        return packed',
+            '    }',
+        ]
     if name == 'vorbis_book_init_decode':
         lines.append('    if let result = try initializeDecodingCodebook(v_c, v_s) { return result }')
     if name == 'vorbis_lpc_from_data':
