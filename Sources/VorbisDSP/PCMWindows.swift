@@ -77,21 +77,31 @@ extension Kernel {
         let outputPlanes = try load(state + 16, Int64.self)
         if let deferred = deferredFileSynthesis, fileSynthesisContext?.block == block {
             if previousLong == currentLong, deferred.plan.size == 2 * size {
-                if let stereo = deferred.stereoWork {
+                let nextStart = Int64(center) * 4
+                func stereoAddresses() throws -> (previous: (Int64, Int64), next: (Int64, Int64)) {
                     let left = try load(outputPlanes, Int64.self)
                     let right = try load(outputPlanes + 8, Int64.self)
-                    let nextStart = Int64(center) * 4
+                    return try ((displaced(left, previousStart), displaced(right, previousStart)),
+                                (displaced(left, nextStart), displaced(right, nextStart)))
+                }
+                if let stereo = deferred.stereoWork {
+                    let addresses = try stereoAddresses()
                     try overlapStereoInverseWork(stereo, plan: deferred.plan, weights: weights,
-                                                 previous: (displaced(left, previousStart), displaced(right, previousStart)),
-                                                 next: (displaced(left, nextStart), displaced(right, nextStart)))
+                                                 previous: addresses.previous, next: addresses.next)
                     return
                 }
                 if let silence = deferred.silentPCM {
-                    let nextStart = Int64(center) * 4
-                    for channel in deferred.destinations.indices {
-                        let output = try load(outputPlanes + Int64(channel) * 8, Int64.self)
-                        try overlapSilentInversePCM(silence, weights: weights, previous: displaced(output, previousStart),
-                                                    next: displaced(output, nextStart))
+                    if deferred.hasAlignedStereo {
+                        let addresses = try stereoAddresses()
+                        try overlapSilentStereoPCM(silence, weights: weights, previous: addresses.previous,
+                                                   next: addresses.next)
+                    } else {
+                        for channel in deferred.destinations.indices {
+                            let output = try load(outputPlanes + Int64(channel) * 8, Int64.self)
+                            try overlapSilentInversePCM(silence, weights: weights,
+                                                        previous: displaced(output, previousStart),
+                                                        next: displaced(output, nextStart))
+                        }
                     }
                     return
                 }
@@ -99,7 +109,7 @@ extension Kernel {
                     let output = try load(outputPlanes + Int64(channel) * 8, Int64.self)
                     try overlapInverseWork(work, plan: deferred.plan, weights: weights,
                                            previous: displaced(output, previousStart),
-                                           next: displaced(output, Int64(center) * 4))
+                                           next: displaced(output, nextStart))
                 }
                 return
             }

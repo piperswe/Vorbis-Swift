@@ -6,6 +6,10 @@ struct DeferredFileSynthesis {
     var work: [[SIMD4<Float>]] = []
     var stereoWork: [SIMD2<Float>]?
     var silentPCM: SilentInversePCM?
+
+    var hasAlignedStereo: Bool {
+        destinations.count == 2 && (destinations[0] | destinations[1]).isMultiple(of: 8)
+    }
 }
 
 extension Kernel {
@@ -61,11 +65,19 @@ extension Kernel {
             return
         }
         if let silence = deferred.silentPCM {
-            for destination in deferred.destinations { try writeSilentInversePCM(silence, at: destination) }
+            try writeSilentPCM(silence, to: deferred.destinations)
             return
         }
         for (channel, work) in deferred.work.enumerated() {
             try writeInverseWork(work, plan: deferred.plan, at: deferred.destinations[channel])
+        }
+    }
+
+    private func writeSilentPCM(_ silence: SilentInversePCM, to outputs: [Int64]) throws {
+        if outputs.count == 2, (outputs[0] | outputs[1]).isMultiple(of: 8) {
+            try writeSilentStereoPCM(silence, leftAt: outputs[0], rightAt: outputs[1])
+        } else {
+            for output in outputs { try writeSilentInversePCM(silence, at: output) }
         }
     }
 
@@ -161,6 +173,20 @@ extension Kernel {
     func finishFusedSynthesis(_ block: Int64, mode: Int64, plan: MDCTPlan, outputs: [Int64],
                               samples: [Float], floorPosts: [[Int32]?], codedEnd: Int,
                               layout: (Int) -> FloorPacketLayout) throws {
+        var deferred: DeferredFileSynthesis?
+        if let context = fileSynthesisContext, context.block == block, context.previousMode == mode {
+            deferred = DeferredFileSynthesis(plan: plan, destinations: outputs)
+        }
+        if samples.isEmpty {
+            let silence = silentInversePCM(for: plan)
+            if var pending = deferred {
+                pending.silentPCM = silence
+                deferredFileSynthesis = pending
+            } else {
+                try writeSilentPCM(silence, to: outputs)
+            }
+            return
+        }
         let frames = plan.size / 2
         let gains: [Float]
         if let cached = floorGains {
@@ -178,35 +204,15 @@ extension Kernel {
             return input
         }
 
-        var deferred: DeferredFileSynthesis?
-        if let context = fileSynthesisContext, context.block == block, context.previousMode == mode {
-            deferred = DeferredFileSynthesis(plan: plan, destinations: outputs)
-        }
         if outputs.count == 2, (outputs[0] | outputs[1]).isMultiple(of: 8) {
-            let work: [SIMD2<Float>]
-            if floorPosts[0] == nil, floorPosts[1] == nil {
-                if let cached = silentStereoInverseWork[plan.size] {
-                    work = cached
-                } else {
-                    let silence = [Float](repeating: 0, count: frames)
-                    work = plan.inverseStereoWork(silence, silence)
-                    silentStereoInverseWork[plan.size] = work
-                }
-            } else {
-                work = plan.inverseStereoWork(spectrum(for: 0, posts: floorPosts[0]),
+            let work = plan.inverseStereoWork(spectrum(for: 0, posts: floorPosts[0]),
                                               spectrum(for: 1, posts: floorPosts[1]))
-            }
             if var stereo = deferred {
                 stereo.stereoWork = work
                 deferredFileSynthesis = stereo
             } else {
                 try writeStereoInverseWork(work, plan: plan, leftAt: outputs[0], rightAt: outputs[1])
             }
-            return
-        }
-        if samples.isEmpty, var silent = deferred {
-            silent.silentPCM = silentInversePCM(for: plan)
-            deferredFileSynthesis = silent
             return
         }
         deferred?.work.reserveCapacity(outputs.count)

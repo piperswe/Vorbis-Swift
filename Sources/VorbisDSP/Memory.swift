@@ -654,7 +654,6 @@ private struct MemoryRegion {
     var fftPlans: [Int: ForwardFFT] = [:]
     var mdctPlans: [Int: MDCTPlan] = [:]
     var silentInverseWork: [Int: [SIMD4<Float>]] = [:]
-    var silentStereoInverseWork: [Int: [SIMD2<Float>]] = [:]
     private var cachedSilentPCM: [Int: SilentInversePCM] = [:]
     var bitReaders: [Int64: OggReadState] = [:]
     var bitWriters: [Int64: OggWriteState] = [:]
@@ -1037,18 +1036,28 @@ private struct MemoryRegion {
 
     func writeStereoInverseWork(_ work: [SIMD2<Float>], plan: MDCTPlan, leftAt: Int64,
                                 rightAt: Int64) throws {
-        let count = plan.size * 4
+        let (left, right) = try stereoPositions(leftAt: leftAt, rightAt: rightAt, count: plan.size * 4)
+        arena.writeStereoInverseMDCT(work, plan: plan, left: left, right: right)
+    }
+
+    private func stereoPositions(leftAt: Int64, rightAt: Int64, count: Int) throws -> (Int, Int) {
         let left = try position(leftAt, count: count)
         let right = try position(rightAt, count: count)
         guard (left | right).isMultiple(of: 8), abs(left - right) >= count else {
             throw KernelFault.invalidAddress
         }
-        arena.writeStereoInverseMDCT(work, plan: plan, left: left, right: right)
+        return (left, right)
     }
 
     func overlapStereoInverseWork(_ work: [SIMD2<Float>], plan: MDCTPlan, weights: [Float],
                                   previous: (left: Int64, right: Int64), next: (left: Int64, right: Int64)) throws {
-        let count = plan.size * 2
+        let (first, second) = try stereoOverlapPositions(previous: previous, next: next, count: plan.size * 2)
+        arena.overlapStereoInverseWork(work, plan: plan, weights: weights, previous: first, next: second)
+    }
+
+    private func stereoOverlapPositions(previous: (left: Int64, right: Int64),
+                                        next: (left: Int64, right: Int64), count: Int) throws
+        -> ((Int, Int), (Int, Int)) {
         let first = (try position(previous.left, count: count), try position(previous.right, count: count))
         let second = (try position(next.left, count: count), try position(next.right, count: count))
         guard (first.0 | first.1 | second.0 | second.1).isMultiple(of: 8),
@@ -1057,7 +1066,7 @@ private struct MemoryRegion {
               abs(first.1 - second.0) >= count, abs(first.1 - second.1) >= count else {
             throw KernelFault.invalidAddress
         }
-        arena.overlapStereoInverseWork(work, plan: plan, weights: weights, previous: first, next: second)
+        return (first, second)
     }
 
     func writeInverseWork(_ work: [SIMD4<Float>], plan: MDCTPlan, at address: Int64) throws {
@@ -1087,6 +1096,23 @@ private struct MemoryRegion {
         }
         let first = start / 8
         arena.words.replaceSubrange(first..<first + words.count, with: words)
+    }
+
+    func writeSilentStereoPCM(_ silence: SilentInversePCM, leftAt: Int64, rightAt: Int64) throws {
+        let words = silence.words
+        let (left, right) = try stereoPositions(leftAt: leftAt, rightAt: rightAt, count: words.count * 8)
+        let leftWord = left / 8
+        let rightWord = right / 8
+        arena.words.replaceSubrange(leftWord..<leftWord + words.count, with: words)
+        arena.words.replaceSubrange(rightWord..<rightWord + words.count, with: words)
+    }
+
+    func overlapSilentStereoPCM(_ silence: SilentInversePCM, weights: [Float],
+                                previous: (left: Int64, right: Int64), next: (left: Int64, right: Int64)) throws {
+        guard silence.words.count == weights.count else { throw KernelFault.invalidSize }
+        let (first, second) = try stereoOverlapPositions(previous: previous, next: next, count: weights.count * 4)
+        arena.overlapSilentInversePCM(silence, weights: weights, previous: first.0, next: second.0)
+        arena.overlapSilentInversePCM(silence, weights: weights, previous: first.1, next: second.1)
     }
 
     func overlapSilentInversePCM(_ silence: SilentInversePCM, weights: [Float], previous: Int64, next: Int64) throws {
