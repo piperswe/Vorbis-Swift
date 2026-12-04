@@ -1,0 +1,70 @@
+# Release benchmark results
+
+The comparison uses Xiph libvorbis 1.3.7 and libogg 1.3.6, Swift
+6.1.3, and Clang 17 on Linux x86-64. Each implementation receives
+identical PCM or Ogg input. The native examples share the same C
+source. The test host schedules all versions on the same logical
+CPU in randomized order within each round. The recorded samples
+include process launch, codec setup, and output conversion.
+
+## Original Swift release
+
+The three-second replay compares the original Swift `0d9dc94` with
+the exact optimized revision `fc19f6c`. All six packet and PCM
+checks matched Xiph. Medians are process CPU in milliseconds.
+
+| Workload | Xiph | Original Swift | Optimized Swift |
+| --- | ---: | ---: | ---: |
+| Tonal encode | 54.70 | 7601.73 | 119.45 |
+| Tonal packet decode | 5.32 | 1180.88 | 20.28 |
+| Tonal file decode | 5.77 | 1230.24 | 22.88 |
+| Transient encode | 62.87 | 7616.12 | 124.06 |
+| Transient packet decode | 6.70 | 1294.08 | 19.98 |
+| Transient file decode | 6.70 | 1285.22 | 21.88 |
+
+- [Original-to-optimized samples](results/original-to-exact-silent-encoder-3s.txt)
+- [Exact reference checks](results/original-to-exact-silent-encoder-parity.txt)
+
+## Selected release
+
+The combined source is `b263639`. It includes checked inactive
+stereo analysis, a bounded stereo inverse transform, and aligned
+setup-table loading. The 60-second silence encoder used 0.93×
+Xiph CPU in the selected 13-round run. The earlier exact encoder
+used 0.94× and 1.00× Xiph CPU in independent 13-round runs.
+
+| Ordinary 60-second workload | Selected Swift CPU / Xiph CPU |
+| --- | ---: |
+| Stereo tonal encode | 1.14× |
+| Stereo transient encode | 1.56× |
+| Stereo packet decode | 1.68–1.69× |
+| Stereo file decode | 1.71× |
+| Mono packet decode | 2.15× |
+| Mono file decode | 2.26–2.29× |
+
+The two paused stereo encodes used 1.50× and 1.59× Xiph CPU.
+The short file decoder used 5.0% and 4.2% less paired CPU than
+`30cfcda` after the table-loading change. The per-round records
+show the host's timing variation and separate startup-sensitive
+from sustained workloads.
+
+- [Sustained stereo encode](results/selected-encoder-stereo.txt)
+- [Paused stereo encode](results/selected-encoder-paused-stereo.txt)
+- [Selected silence encode](results/selected-encoder-sustained-silence.txt)
+- [Earlier silence runs](results/combined-silent-stereo-encode-first.txt) and [repeat](results/combined-silent-stereo-encode-repeat.txt)
+- [Short decode](results/combined-aligned-setup-short.txt)
+- [Stereo decode](results/combined-aligned-setup-stereo.txt)
+- [Mono decode](results/combined-aligned-setup-mono.txt)
+
+## Validation
+
+The selected source passed all 41 Swift 6.1.3 release tests,
+Swift 6.3.3 strict memory-safety checking, and the 528-case native
+ABI matrix with callback, control, and buffer checks. Six encoded
+streams matched Xiph packet for packet. Across 13 decoder inputs
+and 39 sample comparisons, the maximum Float32 difference was
+2.384e-7 and the maximum PCM16 difference was one least significant
+bit. The reference coverage allows Float32 error up to 2e-5.
+
+- [Exact encoded streams](results/combined-aligned-setup-packet-checks.txt)
+- [Decoder sample differences](results/combined-aligned-setup-sample-differences.txt)

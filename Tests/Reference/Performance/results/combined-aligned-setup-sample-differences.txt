@@ -1,0 +1,39 @@
+pass130-mono-inputs tonal Float32 2646000 0.0
+pass130-mono-inputs tonal decoder_example 2646000 0 0
+pass130-mono-inputs tonal vorbisfile_example 2646000 0 0
+pass130-mono-inputs transient Float32 2646000 0.0
+pass130-mono-inputs transient decoder_example 2646000 0 0
+pass130-mono-inputs transient vorbisfile_example 2646000 0 0
+pass369-swift63-profile-guided-training mono Float32 793800 0.0
+pass369-swift63-profile-guided-training mono decoder_example 793800 0 0
+pass369-swift63-profile-guided-training mono vorbisfile_example 793800 0 0
+pass369-swift63-profile-guided-training chirp Float32 1587600 1.1920928955078125e-07
+pass369-swift63-profile-guided-training chirp decoder_example 1587600 364 1
+pass369-swift63-profile-guided-training chirp vorbisfile_example 1587600 423 1
+pass11-60s-inputs tonal Float32 5292000 2.384185791015625e-07
+pass11-60s-inputs tonal decoder_example 5292000 3765 1
+pass11-60s-inputs tonal vorbisfile_example 5292000 3804 1
+pass11-60s-inputs transient Float32 5292000 2.384185791015625e-07
+pass11-60s-inputs transient decoder_example 5292000 3171 1
+pass11-60s-inputs transient vorbisfile_example 5292000 3320 1
+pass127-surround-inputs tonal Float32 15876000 0.0
+pass127-surround-inputs tonal decoder_example 15876000 0 0
+pass127-surround-inputs tonal vorbisfile_example 15876000 0 0
+pass127-surround-inputs transient Float32 15876000 0.0
+pass127-surround-inputs transient decoder_example 15876000 0 0
+pass127-surround-inputs transient vorbisfile_example 15876000 0 0
+pass18-paused-inputs tonal Float32 1058400 1.7881393432617188e-07
+pass18-paused-inputs tonal decoder_example 1058400 163 1
+pass18-paused-inputs tonal vorbisfile_example 1058400 184 1
+pass18-paused-inputs transient Float32 1058400 1.7881393432617188e-07
+pass18-paused-inputs transient decoder_example 1058400 166 1
+pass18-paused-inputs transient vorbisfile_example 1058400 174 1
+pass245-silent-corpus mono Float32 2646000 0.0
+pass245-silent-corpus mono decoder_example 2646000 0 0
+pass245-silent-corpus mono vorbisfile_example 2646000 0 0
+pass245-silent-corpus stereo Float32 5292000 0.0
+pass245-silent-corpus stereo decoder_example 5292000 0 0
+pass245-silent-corpus stereo vorbisfile_example 5292000 0 0
+pass245-silent-corpus 5.1 Float32 15876000 0.0
+pass245-silent-corpus 5.1 decoder_example 15876000 0 0
+pass245-silent-corpus 5.1 vorbisfile_example 15876000 0 0
