@@ -488,16 +488,16 @@ struct MDCTPlan {
         return (a * sine - b * cosine, negated(a * cosine + b * sine))
     }
 
-    func checkedSurroundWork(_ input: [[Float]]) -> [SIMD8<Float>]? {
-        let left = input[0], right = input[1], center = input[2]
-        let low = input[3], rearLeft = input[4], rearRight = input[5]
+    func checkedSurroundWork(_ input: [Float]) -> [SIMD8<Float>]? {
+        let frames = size / 2
         // Keep intermediate butterfly sums finite. Other inputs use the scalar transform.
         let magnitude = SIMD8<Float>(repeating: 1e20)
         var packed: [SIMD8<Float>] = []
-        packed.reserveCapacity(size / 2)
-        for bin in 0..<(size / 2) {
-            let value = SIMD8(left[bin], right[bin], center[bin], low[bin],
-                              rearLeft[bin], rearRight[bin], 0, 0)
+        packed.reserveCapacity(frames)
+        for bin in 0..<frames {
+            let value = SIMD8(input[bin], input[frames + bin], input[2 * frames + bin],
+                              input[3 * frames + bin], input[4 * frames + bin],
+                              input[5 * frames + bin], 0, 0)
             guard all(value .>= -magnitude), all(value .<= magnitude) else { return nil }
             packed.append(value)
         }

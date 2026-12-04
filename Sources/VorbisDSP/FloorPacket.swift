@@ -102,13 +102,14 @@ struct FloorPacketLayout {
         for bin in start..<max(start, count) { apply(bin, level) }
     }
 
-    func applyGains(_ posts: [Int32], gains: [Float], count: Int, to spectrum: inout [Float]) {
-        var start = 0
+    func applyGains(_ posts: [Int32], gains: [Float], count: Int, at offset: Int = 0, to spectrum: inout [Float]) {
+        var start = offset
+        let limit = offset + count
         var level = min(255, max(0, posts[0] * multiplier))
         for index in sorted.dropFirst() where posts[index] == posts[index] & 0x7fff {
-            if start >= count { return }
-            let end = Int(positions[index])
-            let stop = min(end, count)
+            if start >= limit { return }
+            let end = offset + Int(positions[index])
+            let stop = min(end, limit)
             let target = min(255, max(0, posts[index] * multiplier))
             Self.applyGainLine(from: start, to: end, stop: stop, level: level, target: target,
                                gains: gains, to: &spectrum)
@@ -116,7 +117,7 @@ struct FloorPacketLayout {
             level = target
         }
         let gain = gains[Int(level)]
-        for bin in start..<max(start, count) { spectrum[bin] *= gain }
+        for bin in start..<max(start, limit) { spectrum[bin] *= gain }
     }
 
     static func applyGainLine(from start: Int, to end: Int, stop: Int, level: Int32, target: Int32,

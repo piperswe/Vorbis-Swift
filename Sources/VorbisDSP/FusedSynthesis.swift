@@ -176,7 +176,7 @@ extension Kernel {
 
     @inline(__always)
     func finishFusedSynthesis(_ block: Int64, mode: Int64, plan: MDCTPlan, outputs: [Int64],
-                              samples: [Float], floorPosts: [[Int32]?], codedEnd: Int,
+                              samples: consuming [Float], floorPosts: [[Int32]?], codedEnd: Int,
                               layout: (Int) -> FloorPacketLayout) throws {
         var deferred: DeferredFileSynthesis?
         if let context = fileSynthesisContext, context.block == block, context.previousMode == mode {
@@ -200,10 +200,11 @@ extension Kernel {
             gains = try floats(at: tableBase, count: 256)
             floorGains = gains
         }
+        var source = consume samples
         func spectrum(for channel: Int, posts: [Int32]?) -> [Float] {
             guard let posts else { return [Float](repeating: 0, count: frames) }
             let start = channel * frames
-            var input = Array(samples[start..<start + frames])
+            var input = Array(source[start..<start + frames])
             // Uncoded positive zeros stay zero under the floor gains.
             layout(channel).applyGains(posts, gains: gains, count: codedEnd, to: &input)
             return input
@@ -221,10 +222,15 @@ extension Kernel {
             return
         }
         if outputs.count == 6, plan.size != 4_096, outputs.allSatisfy({ $0.isMultiple(of: 8) }) {
-            let spectra = floorPosts.enumerated().map { channel, posts in
-                spectrum(for: channel, posts: posts)
+            for (channel, posts) in floorPosts.enumerated() {
+                let offset = channel * frames
+                if let posts {
+                    layout(channel).applyGains(posts, gains: gains, count: codedEnd, at: offset, to: &source)
+                } else {
+                    for index in offset..<offset + frames { source[index] = 0 }
+                }
             }
-            if let packed = plan.checkedSurroundWork(spectra) {
+            if let packed = plan.checkedSurroundWork(source) {
                 if var pending = deferred {
                     pending.surroundWork = packed
                     deferredFileSynthesis = pending
@@ -233,6 +239,18 @@ extension Kernel {
                 }
                 return
             }
+            // The spectra already carry floor gains when the packed transform declines them.
+            for channel in outputs.indices {
+                let offset = channel * frames
+                let input = Array(source[offset..<offset + frames])
+                if deferred != nil {
+                    deferred?.work.append(plan.inverseWork(input))
+                } else {
+                    try writeInverseMDCT(input, plan: plan, at: outputs[channel])
+                }
+            }
+            if let deferred { deferredFileSynthesis = deferred }
+            return
         }
         deferred?.work.reserveCapacity(outputs.count)
         for (channel, posts) in floorPosts.enumerated() {
