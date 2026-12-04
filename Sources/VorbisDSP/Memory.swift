@@ -683,6 +683,24 @@ private struct MemoryRegion {
         return try arena.updateEnvelopeBand(at: start, amplitude: amplitude, stretch: stretch)
     }
 
+    func accumulateSynthesisBits(state: Int64, block: Int64) throws {
+        let output = try position(state + 104, count: 32)
+        let input = try position(block + 152, count: 32)
+        if (output | input).isMultiple(of: 8) {
+            let outputWord = output >> 3
+            let inputWord = input >> 3
+            for index in 0..<4 {
+                arena.words[outputWord + index] &+= arena.words[inputWord + index]
+            }
+        } else {
+            for offset in stride(from: 0, to: 32, by: 8) {
+                let accumulated = arena.read(at: output + offset, width: 8)
+                let bits = arena.read(at: input + offset, width: 8)
+                arena.write(accumulated &+ bits, at: output + offset, width: 8)
+            }
+        }
+    }
+
     func applySynthesisOverlap(previous: Int64, current: Int64, weights: [Float]) throws {
         guard !weights.isEmpty else { return }
         if weights.count.isMultiple(of: 2), previous >> 32 != 1, current >> 32 != 1 {

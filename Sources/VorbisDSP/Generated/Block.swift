@@ -2059,6 +2059,7 @@ extension Kernel {
     }
 
     @_spi(Port) public func port_vorbis_synthesis_blockin(_ v_v: Int64, _ v_vb: Int64) throws -> Int32 {
+        if try advanceSteadySynthesis(v_v, block: v_vb) { return 0 }
         var v__conv31: Int32 = 0
         var v_add_ptr: Int64 = 0
         var v_add_ptr134: Int64 = 0

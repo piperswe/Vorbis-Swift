@@ -1,6 +1,49 @@
 // Adapted from Xiph.Org libvorbis 1.3.7 lib/block.c and lib/floor1.c. See LICENSE.
 
 extension Kernel {
+    func advanceSteadySynthesis(_ state: Int64, block: Int64) throws -> Bool {
+        guard block != 0,
+              try load(block + 88, Int64.self) == -1,
+              try load(block + 80, Int32.self) == 0,
+              try load(block, Int64.self) != 0 else { return false }
+        let sequence = try load(block + 96, Int64.self)
+        let previousSequence = try load(state + 96, Int64.self)
+        let returned = try load(state + 40, Int32.self)
+        let mode = try load(block + 56, Int64.self)
+        guard previousSequence != -1, previousSequence &+ 1 == sequence,
+              returned >= 0, try load(state + 36, Int32.self) == returned,
+              (0...1).contains(mode), try load(state + 64, Int64.self) == mode else { return false }
+
+        let info = try load(state + 8, Int64.self)
+        let setup = try load(info + 48, Int64.self)
+        let backend = try load(state + 136, Int64.self)
+        guard try load(setup + 5776, Int32.self) == 0 else { return false }
+        let smallBlock = try load(setup, Int64.self)
+        let largeBlock = try load(setup + 8, Int64.self)
+        guard smallBlock >= 64, largeBlock >= smallBlock, largeBlock <= 8192,
+              smallBlock.isMultiple(of: 4), largeBlock.isMultiple(of: 4) else { return false }
+        let short = Int32(smallBlock / 2)
+        let long = Int32(largeBlock / 2)
+        let frames = mode == 0 ? short : long
+        let previous = try load(state + 80, Int64.self) == 0 ? long : 0
+        let next = long - previous
+
+        try store(state + 56, mode)
+        try store(state + 72, Int64(-1))
+        try store(state + 96, sequence)
+        try accumulateSynthesisBits(state: state, block: block)
+        try overlapSynthesis(state, block, backend, 0, previous, next, frames, short, long)
+        try store(state + 80, Int64(previous))
+        try store(state + 40, previous)
+        try store(state + 36, previous + frames)
+
+        let sampleCount = try load(backend + 224, Int64.self)
+        try store(backend + 224, sampleCount == -1 ? 0 : sampleCount &+ Int64(frames))
+        let granule = try load(state + 88, Int64.self)
+        if granule != -1 { try store(state + 88, granule &+ Int64(frames)) }
+        return true
+    }
+
     func windowWeights(_ index: Int32, count: Int) throws -> [Float] {
         let address = try port__vorbis_window_get(index)
         if let cached = pcmWindows[address], cached.count == count { return cached }

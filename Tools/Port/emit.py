@@ -70,6 +70,8 @@ def emit(name, f):
     lines = [signature(name, f, visibility)+' {']
     if name == 'vorbis_ftoi':
         return lines + ['    referenceRound(v_f)', '}']
+    if name == 'vorbis_synthesis_blockin':
+        lines.append('    if try advanceSteadySynthesis(v_v, block: v_vb) { return 0 }')
     if name == 'vorbis_book_init_decode':
         lines.append('    if let result = try initializeDecodingCodebook(v_c, v_s) { return result }')
     if name == 'vorbis_lpc_from_data':
