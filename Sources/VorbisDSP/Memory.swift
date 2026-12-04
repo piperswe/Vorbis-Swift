@@ -474,6 +474,48 @@ private struct RegionStorage: Sendable {
         words.replaceSubrange(nextWord..<nextWord + halfWords, with: nextSilence)
     }
 
+    mutating func writeSurroundInverseMDCT(_ work: [SIMD8<Float>], plan: MDCTPlan, offsets: [Int]) {
+        let quarter = plan.size / 8
+        for pair in 0..<quarter {
+            let rotated = plan.rotateSurroundOutput(work, at: pair)
+            let mirror = quarter - 1 - pair
+            for channel in offsets.indices {
+                let base = offsets[channel]
+                let a = rotated.first[channel], b = rotated.second[channel]
+                let c = rotated.third[channel], d = rotated.fourth[channel]
+                words[base + mirror] = pack(d, b)
+                words[base + quarter + pair] = pack(-b, -d)
+                words[base + 2 * quarter + mirror] = pack(-c, -a)
+                words[base + 3 * quarter + pair] = pack(-a, -c)
+            }
+        }
+    }
+
+    mutating func overlapSurroundInverseWork(_ work: [SIMD8<Float>], plan: MDCTPlan, weights: [Float],
+                                             previous: [Int], next: [Int]) {
+        let quarter = plan.size / 8
+        for pair in 0..<quarter {
+            let rotated = plan.rotateSurroundOutput(work, at: pair)
+            let mirror = quarter - 1 - pair
+            let forwardIndex = 2 * (quarter + pair)
+            let reverseIndex = 2 * mirror
+            let forward = SIMD2(weights[forwardIndex], weights[forwardIndex + 1])
+            let reverse = SIMD2(weights[reverseIndex], weights[reverseIndex + 1])
+            for channel in previous.indices {
+                let first = previous[channel] + mirror
+                let second = previous[channel] + quarter + pair
+                let a = rotated.first[channel], b = rotated.second[channel]
+                let c = rotated.third[channel], d = rotated.fourth[channel]
+                words[first] = blend(words[first], previousWeights: SIMD2(forward.y, forward.x),
+                                     current: SIMD2(d, b), currentWeights: reverse)
+                words[second] = blend(words[second], previousWeights: SIMD2(reverse.y, reverse.x),
+                                      current: SIMD2(-b, -d), currentWeights: forward)
+                words[next[channel] + mirror] = pack(-c, -a)
+                words[next[channel] + quarter + pair] = pack(-a, -c)
+            }
+        }
+    }
+
     mutating func writeStereoInverseMDCT(_ work: [SIMD2<Float>], plan: MDCTPlan, left: Int, right: Int) {
         let leftBase = left >> 3
         let rightBase = right >> 3
@@ -1089,6 +1131,39 @@ private struct MemoryRegion {
             throw KernelFault.invalidAddress
         }
         return (first, second)
+    }
+
+    private func surroundWordOffsets(_ addresses: [Int64], byteCount: Int) throws -> [Int]? {
+        let positions = try addresses.map { try position($0, count: byteCount) }
+        guard positions.allSatisfy({ $0.isMultiple(of: 8) }) else { return nil }
+        let sorted = positions.sorted()
+        guard zip(sorted, sorted.dropFirst()).allSatisfy({ $1 - $0 >= byteCount }) else { return nil }
+        return positions.map { $0 / 8 }
+    }
+
+    func writeSurroundInverseWork(_ work: [SIMD8<Float>], plan: MDCTPlan, destinations: [Int64]) throws {
+        if let offsets = try? surroundWordOffsets(destinations, byteCount: plan.size * 4) {
+            arena.writeSurroundInverseMDCT(work, plan: plan, offsets: offsets)
+            return
+        }
+        for channel in destinations.indices {
+            try writeInverseWork(plan.unpackSurroundWork(work, channel: channel),
+                                 plan: plan, at: destinations[channel])
+        }
+    }
+
+    func overlapSurroundInverseWork(_ work: [SIMD8<Float>], plan: MDCTPlan, weights: [Float],
+                                    previous: [Int64], next: [Int64]) throws {
+        if let offsets = try? surroundWordOffsets(previous + next, byteCount: plan.size * 2) {
+            arena.overlapSurroundInverseWork(work, plan: plan, weights: weights,
+                                             previous: Array(offsets.prefix(previous.count)),
+                                             next: Array(offsets.suffix(next.count)))
+            return
+        }
+        for channel in previous.indices {
+            try overlapInverseWork(plan.unpackSurroundWork(work, channel: channel), plan: plan, weights: weights,
+                                   previous: previous[channel], next: next[channel])
+        }
     }
 
     func writeInverseWork(_ work: [SIMD4<Float>], plan: MDCTPlan, at address: Int64) throws {

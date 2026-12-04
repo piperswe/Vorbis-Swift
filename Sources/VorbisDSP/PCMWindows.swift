@@ -84,6 +84,14 @@ extension Kernel {
                     return try ((displaced(left, previousStart), displaced(right, previousStart)),
                                 (displaced(left, nextStart), displaced(right, nextStart)))
                 }
+                if let surround = deferred.surroundWork {
+                    let planes = try int64s(at: outputPlanes, count: deferred.destinations.count)
+                    let previous = try planes.map { try displaced($0, previousStart) }
+                    let next = try planes.map { try displaced($0, nextStart) }
+                    try overlapSurroundInverseWork(surround, plan: deferred.plan, weights: weights,
+                                                   previous: previous, next: next)
+                    return
+                }
                 if let stereo = deferred.stereoWork {
                     let addresses = try stereoAddresses()
                     try overlapStereoInverseWork(stereo, plan: deferred.plan, weights: weights,

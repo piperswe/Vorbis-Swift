@@ -394,7 +394,7 @@ struct MDCTPlan {
     }
 
     @inline(__always)
-    private func stereoButterfly(_ values: inout [SIMD2<Float>], at start: Int, count: Int, trigStep: Int) {
+    private func channelButterfly<Buffer: ButterflyBuffer>(_ values: inout Buffer, at start: Int, count: Int, trigStep: Int) {
         let half = count / 2
         var trigIndex = 0
         for index in stride(from: start + half - 2, through: start, by: -2) {
@@ -411,13 +411,13 @@ struct MDCTPlan {
         }
     }
 
-    private func stereoButterflies(_ values: inout [SIMD2<Float>]) {
+    private func channelButterflies<Buffer: ButterflyBuffer>(_ values: inout Buffer) {
         let half = size / 2
         let stages = size.trailingZeroBitCount - 5
         for stage in 0..<(stages - 1) {
             let count = half >> stage
             for start in stride(from: half, to: size, by: count) {
-                stereoButterfly(&values, at: start, count: count, trigStep: 4 << stage)
+                channelButterfly(&values, at: start, count: count, trigStep: 4 << stage)
             }
         }
         for start in stride(from: half, to: size, by: 32) {
@@ -425,7 +425,7 @@ struct MDCTPlan {
         }
     }
 
-    private func reverseStereoBits(_ values: inout [SIMD2<Float>]) {
+    private func reverseChannelBits<Buffer: ButterflyBuffer>(_ values: inout Buffer) {
         let half = size / 2
         let quarter = size / 4
         for index in stride(from: 0, to: quarter, by: 2) {
@@ -469,8 +469,8 @@ struct MDCTPlan {
             output[evenOutput + 3] = SIMD2(left[evenInput], right[evenInput]) * trig[evenTrig] - SIMD2(left[evenInput + 2], right[evenInput + 2]) * trig[evenTrig + 1]
         }
 
-        stereoButterflies(&output)
-        reverseStereoBits(&output)
+        channelButterflies(&output)
+        reverseChannelBits(&output)
         return output
     }
 
@@ -486,59 +486,6 @@ struct MDCTPlan {
         let cosine = trig[t]
         let sine = trig[t + 1]
         return (a * sine - b * cosine, negated(a * cosine + b * sine))
-    }
-
-    @inline(__always)
-    private func surroundButterfly(_ values: inout SurroundWork, at start: Int, count: Int, trigStep: Int) {
-        let half = count / 2
-        var trigIndex = 0
-        for index in stride(from: start + half - 2, through: start, by: -2) {
-            let upper = index + half
-            let r0 = values[upper] - values[index]
-            let r1 = values[upper + 1] - values[index + 1]
-            values[upper] = values[upper] + values[index]
-            values[upper + 1] = values[upper + 1] + values[index + 1]
-            let cosine = trig[trigIndex]
-            let sine = trig[trigIndex + 1]
-            values[index] = r1 * sine + r0 * cosine
-            values[index + 1] = r1 * cosine - r0 * sine
-            trigIndex += trigStep
-        }
-    }
-
-    private func surroundButterflies(_ values: inout SurroundWork) {
-        let half = size / 2
-        let stages = size.trailingZeroBitCount - 5
-        for stage in 0..<(stages - 1) {
-            let count = half >> stage
-            for start in stride(from: half, to: size, by: count) {
-                surroundButterfly(&values, at: start, count: count, trigStep: 4 << stage)
-            }
-        }
-        for start in stride(from: half, to: size, by: 32) {
-            Self.butterflyTile(&values, at: start)
-        }
-    }
-
-    private func reverseSurroundBits(_ values: inout SurroundWork) {
-        let half = size / 2
-        let quarter = size / 4
-        for index in stride(from: 0, to: quarter, by: 2) {
-            let x0 = half + bitReversal[index]
-            let x1 = half + bitReversal[index + 1]
-            let t = size + index
-            let r0 = values[x0 + 1] - values[x1 + 1]
-            let r1 = values[x0] + values[x1]
-            let r2 = r1 * trig[t] + r0 * trig[t + 1]
-            let r3 = r1 * trig[t + 1] - r0 * trig[t]
-            let average0 = (values[x0 + 1] + values[x1 + 1]) * 0.5
-            let average1 = (values[x0] - values[x1]) * 0.5
-            let reverse = half - (index & ~3) - 4 + (2 - (index & 2))
-            values[index] = average0 + r2
-            values[index + 1] = average1 + r3
-            values[reverse] = average0 - r2
-            values[reverse + 1] = r3 - average1
-        }
     }
 
     func checkedSurroundWork(_ input: [[Float]]) -> [SIMD8<Float>]? {
@@ -580,8 +527,8 @@ struct MDCTPlan {
             output[evenOutput + 3] = input[evenInput] * trig[evenTrig] - input[evenInput + 2] * trig[evenTrig + 1]
         }
 
-        surroundButterflies(&output)
-        reverseSurroundBits(&output)
+        channelButterflies(&output)
+        reverseChannelBits(&output)
         return output.values
     }
 
@@ -590,8 +537,32 @@ struct MDCTPlan {
         SIMD8(-samples[0], -samples[1], -samples[2], -samples[3],
               -samples[4], -samples[5], -samples[6], -samples[7])
     }
-}
 
+    @inline(__always)
+    func rotateSurroundOutput(_ work: [SIMD8<Float>], at pair: Int)
+        -> (first: SIMD8<Float>, second: SIMD8<Float>, third: SIMD8<Float>, fourth: SIMD8<Float>) {
+        let bin = pair * 4
+        let offset = size / 2 + bin
+        let a = work[bin]
+        let b = work[bin + 1]
+        let c = work[bin + 2]
+        let d = work[bin + 3]
+        let cosA = trig[offset]
+        let sinA = trig[offset + 1]
+        let cosB = trig[offset + 2]
+        let sinB = trig[offset + 3]
+        return (cosA * a + sinA * b, sinA * a + (-cosA) * b,
+                cosB * c + sinB * d, sinB * c + (-cosB) * d)
+    }
+
+    func unpackSurroundWork(_ work: [SIMD8<Float>], channel: Int) -> [SIMD4<Float>] {
+        (0..<(size / 8)).map { pair in
+            let bin = pair * 4
+            return SIMD4(work[bin][channel], work[bin + 1][channel],
+                         work[bin + 2][channel], work[bin + 3][channel])
+        }
+    }
+}
 extension Kernel {
     func mdctPlan(_ setup: Int64) throws -> MDCTPlan {
         let size = Int(try load(setup, Int32.self))

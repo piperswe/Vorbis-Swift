@@ -5,6 +5,7 @@ struct DeferredFileSynthesis {
     let destinations: [Int64]
     var work: [[SIMD4<Float>]] = []
     var stereoWork: [SIMD2<Float>]?
+    var surroundWork: [SIMD8<Float>]?
     var silentPCM: SilentInversePCM?
 
     var hasAlignedStereo: Bool {
@@ -59,6 +60,10 @@ extension Kernel {
     }
 
     func materializeFileSynthesis(_ deferred: DeferredFileSynthesis) throws {
+        if let surround = deferred.surroundWork {
+            try writeSurroundInverseWork(surround, plan: deferred.plan, destinations: deferred.destinations)
+            return
+        }
         if let stereo = deferred.stereoWork {
             try writeStereoInverseWork(stereo, plan: deferred.plan, leftAt: deferred.destinations[0],
                                        rightAt: deferred.destinations[1])
@@ -220,22 +225,12 @@ extension Kernel {
                 spectrum(for: channel, posts: posts)
             }
             if let packed = plan.checkedSurroundWork(spectra) {
-                // Rotation and overlap consume the first half of the transform work.
-                let pairs = plan.size / 8
-                deferred?.work.reserveCapacity(outputs.count)
-                for channel in outputs.indices {
-                    let work = (0..<pairs).map { pair -> SIMD4<Float> in
-                        let bin = pair * 4
-                        return SIMD4(packed[bin][channel], packed[bin + 1][channel],
-                                     packed[bin + 2][channel], packed[bin + 3][channel])
-                    }
-                    if deferred != nil {
-                        deferred?.work.append(work)
-                    } else {
-                        try writeInverseWork(work, plan: plan, at: outputs[channel])
-                    }
+                if var pending = deferred {
+                    pending.surroundWork = packed
+                    deferredFileSynthesis = pending
+                } else {
+                    try writeSurroundInverseWork(packed, plan: plan, destinations: outputs)
                 }
-                if let deferred { deferredFileSynthesis = deferred }
                 return
             }
         }
