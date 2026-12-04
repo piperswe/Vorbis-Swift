@@ -438,6 +438,7 @@ private struct MemoryRegion {
     var toneMaskPlans: [Int64: ToneMaskPlan] = [:]
     var floorEncoders: [Int64: FloorEncodingPlan] = [:]
     var floorDecoders: [Int64: FloorDecodingPlan] = [:]
+    var bundledSynthesisPlans: [BundledSynthesisPlan?] = [nil, nil]
     var floorGains: [Float]?
     var fileSynthesisContext: (block: Int64, previousMode: Int64)?
     var deferredFileSynthesis: DeferredFileSynthesis?

@@ -34,17 +34,26 @@ extension Kernel {
     func synthesizeSingleSubmap(_ block: Int64, _ mapping: Int64, _ blockSize: Int64, _ info: Int64,
                                 _ setup: Int64, _ backend: Int64) throws -> Bool {
         let channelCount = Int(try load(info + 4, Int32.self))
-        guard (1...8).contains(channelCount), (64...8192).contains(blockSize),
-              try load(mapping, Int32.self) == 1,
-              try int32s(at: mapping + 4, count: channelCount).allSatisfy({ $0 == 0 }) else { return false }
+        guard (1...8).contains(channelCount), (64...8192).contains(blockSize) else { return false }
+        let submaps = Int(try load(mapping, Int32.self))
+        if submaps != 1 {
+            return try synthesizeBundledSubmaps(block, mapping, blockSize, setup, backend,
+                                                channels: channelCount, submaps: submaps)
+        }
+        guard try int32s(at: mapping + 4, count: channelCount).allSatisfy({ $0 == 0 }) else { return false }
         let floor = Int64(try load(mapping + 1028, Int32.self))
         let residue = Int64(try load(mapping + 1092, Int32.self))
         let floors = Int64(try load(setup + 24, Int32.self))
         let residues = Int64(try load(setup + 28, Int32.self))
         guard (1...64).contains(floors), (1...64).contains(residues),
               (0..<floors).contains(floor), (0..<residues).contains(residue),
-              try load(setup + 1320 + floor * 4, Int32.self) == 1,
-              try load(setup + 2088 + residue * 4, Int32.self) == 2 else { return false }
+              try load(setup + 1320 + floor * 4, Int32.self) == 1 else { return false }
+        let residueType = try load(setup + 2088 + residue * 4, Int32.self)
+        if residueType == 1 {
+            return try synthesizeBundledSubmaps(block, mapping, blockSize, setup, backend,
+                                                channels: channelCount, submaps: submaps)
+        }
+        guard residueType == 2 else { return false }
 
         let floorLookups = try load(backend + 88, Int64.self)
         let floorLookup = try load(displaced(floorLookups, floor * 8), Int64.self)
