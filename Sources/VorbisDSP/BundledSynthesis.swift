@@ -12,6 +12,7 @@ struct BundledSynthesisPlan {
     struct Group {
         let channels: [Int]
         let channelMask: UInt8
+        let usesPrefixPlanes: Bool
         let residue: ResidueDecodingPlan
         let interleaved: Bool
     }
@@ -63,15 +64,15 @@ extension Kernel {
 
         var samples = [Float](repeating: 0, count: frames * channels)
         for group in plan.groups where group.channelMask & active != 0 {
-            if group.channels.count == channels {
+            if group.usesPrefixPlanes {
                 if group.interleaved {
                     try group.residue.decodeInterleaved(samples: &samples, frames: frames,
-                                                         channels: channels, reader: &reader)
+                                                         channels: group.channels.count, reader: &reader)
                     continue
                 }
-                if active == group.channelMask {
+                if active & group.channelMask == group.channelMask {
                     try group.residue.decodePlanar(samples: &samples, frames: frames,
-                                                   channels: channels, reader: &reader)
+                                                   channels: group.channels.count, reader: &reader)
                     continue
                 }
             }
@@ -179,7 +180,10 @@ extension Kernel {
             guard let residue = planResidueDecoding(address) else { return nil }
             let mask = channels.reduce(UInt8(0)) { $0 | (UInt8(1) << $1) }
             let interleaved = type == 2
-            groups.append(.init(channels: channels, channelMask: mask, residue: residue, interleaved: interleaved))
+            // Mux indices are ordered. A prefix can decode into the shared planes.
+            let usesPrefixPlanes = channels.last == channels.count - 1
+            groups.append(.init(channels: channels, channelMask: mask, usesPrefixPlanes: usesPrefixPlanes,
+                                residue: residue, interleaved: interleaved))
             let length = residue.codedFrames(frames: frames, channels: interleaved ? channels.count : 1)
             codedEnd = max(codedEnd, length.upperBound)
         }
