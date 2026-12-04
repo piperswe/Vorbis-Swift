@@ -96,6 +96,25 @@ final class ResidueCodebook {
     func addPlanar(to samples: inout [Float], start: Int, end: Int,
                    reader: inout PacketBitReader) throws -> Bool {
         var frame = start
+        if dimensions == 2 {
+            while frame + 2 <= end {
+                guard let entry = try decode(&reader) else { return false }
+                let first = entry * 2
+                samples[frame] += values[first]
+                samples[frame + 1] += values[first + 1]
+                frame += 2
+            }
+        } else if dimensions == 4 {
+            while frame + 4 <= end {
+                guard let entry = try decode(&reader) else { return false }
+                let first = entry * 4
+                samples[frame] += values[first]
+                samples[frame + 1] += values[first + 1]
+                samples[frame + 2] += values[first + 2]
+                samples[frame + 3] += values[first + 3]
+                frame += 4
+            }
+        }
         while frame < end {
             guard let entry = try decode(&reader) else { return false }
             let first = entry * dimensions
@@ -110,6 +129,28 @@ final class ResidueCodebook {
 
     func addInterleaved(to samples: inout [Float], channels: Int, frames: Int,
                         start: Int, end: Int, reader: inout PacketBitReader) throws -> Bool {
+        if channels == 5, dimensions == 5 {
+            for frame in start..<end {
+                guard let entry = try decode(&reader) else { return false }
+                let first = entry * 5
+                samples[frame] += values[first]
+                samples[frames + frame] += values[first + 1]
+                samples[2 * frames + frame] += values[first + 2]
+                samples[3 * frames + frame] += values[first + 3]
+                samples[4 * frames + frame] += values[first + 4]
+            }
+            return true
+        }
+        if channels == 5, dimensions == 1 {
+            for frame in start..<end {
+                for channel in 0..<5 {
+                    guard let entry = try decode(&reader) else { return false }
+                    samples[channel * frames + frame] += values[entry]
+                }
+            }
+            return true
+        }
+
         var frame = start
         var channel = 0
         while frame < end {
