@@ -391,8 +391,8 @@ struct MDCTPlan {
             let upper = index + half
             let r0 = values[upper] - values[index]
             let r1 = values[upper + 1] - values[index + 1]
-            values[upper] += values[index]
-            values[upper + 1] += values[index + 1]
+            values[upper] = values[upper] + values[index]
+            values[upper + 1] = values[upper + 1] + values[index + 1]
             let cosine = trig[trigIndex]
             let sine = trig[trigIndex + 1]
             values[index] = r1 * sine + r0 * cosine
