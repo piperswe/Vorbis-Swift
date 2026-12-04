@@ -177,10 +177,15 @@ extension Kernel {
         if let context = fileSynthesisContext, context.block == block, context.previousMode == mode {
             deferred = DeferredFileSynthesis(plan: plan, destinations: outputs)
         }
-        if var stereo = deferred, outputs.count == 2 {
-            stereo.stereoWork = plan.inverseStereoWork(spectrum(for: 0, posts: floorPosts[0]),
-                                                       spectrum(for: 1, posts: floorPosts[1]))
-            deferredFileSynthesis = stereo
+        if outputs.count == 2, (outputs[0] | outputs[1]).isMultiple(of: 8) {
+            let work = plan.inverseStereoWork(spectrum(for: 0, posts: floorPosts[0]),
+                                              spectrum(for: 1, posts: floorPosts[1]))
+            if var stereo = deferred {
+                stereo.stereoWork = work
+                deferredFileSynthesis = stereo
+            } else {
+                try writeStereoInverseWork(work, plan: plan, leftAt: outputs[0], rightAt: outputs[1])
+            }
             return
         }
         deferred?.work.reserveCapacity(outputs.count)
